@@ -1,18 +1,30 @@
+import { Storage } from '@plasmohq/storage';
+
 const INGEST_BASE = 'http://127.0.0.1:3847';
 const ALARM_NAME = 'tiktok-periodic-sync';
+
+const storage = new Storage();
+
+export interface IngestSyncSummary {
+  status: string;
+  pendingCount?: number;
+  itemsFound?: number;
+  itemsDownloaded?: number;
+  message?: string;
+}
 
 async function getTikTokCookieHeader(): Promise<string> {
   const cookies = await chrome.cookies.getAll({ domain: '.tiktok.com' });
   return cookies.map((c) => `${c.name}=${c.value}`).join('; ');
 }
 
-async function postJson(path: string, body: unknown): Promise<any> {
+async function postJson<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${INGEST_BASE}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
-  return res.json();
+  return (await res.json()) as T;
 }
 
 async function handleApiBatch(
@@ -28,23 +40,21 @@ async function handleApiBatch(
     .filter(Boolean);
 
   if (itemIds.length > 0) {
-    const check = await postJson('/api/tiktok/check-known', { itemIds });
+    const check = await postJson<{ allKnown?: boolean }>('/api/tiktok/check-known', { itemIds });
     if (check?.allKnown && tabId !== undefined) {
       await chrome.tabs.sendMessage(tabId, { type: 'STOP_TAB_SYNC' }).catch(() => {});
     }
   }
 
   const cookieHeader = await getTikTokCookieHeader();
-  const ingestResult = await postJson('/api/tiktok/ingest', {
+  const ingestResult = await postJson<IngestSyncSummary>('/api/tiktok/ingest', {
     sourceType,
     cookieHeader,
     itemList,
   });
 
-  await chrome.storage.local.set({
-    lastSyncAt: new Date().toISOString(),
-    lastSyncResult: ingestResult,
-  });
+  await storage.set('lastSyncAt', new Date().toISOString());
+  await storage.set('lastSyncResult', ingestResult);
 
   if (payload.hasMore === false && tabId !== undefined) {
     await chrome.tabs.sendMessage(tabId, { type: 'STOP_TAB_SYNC' }).catch(() => {});
@@ -56,9 +66,11 @@ async function waitForTabLoad(tabId: number): Promise<void> {
   await chrome.tabs.sendMessage(tabId, { type: 'CHECK_AUTH' }).catch(() => null);
 }
 
-async function runFullSync(usernameOverride?: string): Promise<{ status: string; message: string }> {
-  const stored = await chrome.storage.local.get(['tiktokUsername']);
-  const username = (usernameOverride ?? stored.tiktokUsername ?? '').replace(/^@/, '').trim();
+async function runFullSync(
+  usernameOverride?: string,
+): Promise<{ status: string; message: string }> {
+  const storedUsername = (await storage.get<string>('tiktokUsername')) ?? '';
+  const username = (usernameOverride ?? storedUsername).replace(/^@/, '').trim();
   if (!username) {
     return { status: 'error', message: 'Set your TikTok username first.' };
   }
@@ -79,7 +91,10 @@ async function runFullSync(usernameOverride?: string): Promise<{ status: string;
   }
 
   await waitForTabLoad(tabId);
-  const authCheck = await chrome.tabs.sendMessage(tabId, { type: 'CHECK_AUTH' }).catch(() => null);
+  const authCheck = (await chrome.tabs
+    .sendMessage(tabId, { type: 'CHECK_AUTH' })
+    .catch(() => null)) as { loggedIn?: boolean } | null;
+
   if (authCheck && authCheck.loggedIn === false) {
     await postJson('/api/tiktok/auth-required', {
       reason: 'TikTok session is logged out in Chrome.',
@@ -87,8 +102,16 @@ async function runFullSync(usernameOverride?: string): Promise<{ status: string;
     return { status: 'auth_required', message: 'Please log into TikTok in Chrome first.' };
   }
 
-  await chrome.tabs.sendMessage(tabId, { type: 'SCROLL_TAB', sourceType: 'liked', maxScrolls: 15 });
-  await chrome.tabs.sendMessage(tabId, { type: 'SCROLL_TAB', sourceType: 'saved', maxScrolls: 15 });
+  await chrome.tabs.sendMessage(tabId, {
+    type: 'SCROLL_TAB',
+    sourceType: 'liked',
+    maxScrolls: 15,
+  });
+  await chrome.tabs.sendMessage(tabId, {
+    type: 'SCROLL_TAB',
+    sourceType: 'saved',
+    maxScrolls: 15,
+  });
 
   return { status: 'ok', message: 'Sync completed.' };
 }
@@ -105,7 +128,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     runFullSync(message.username)
       .then((res) => sendResponse(res))
       .catch((err: unknown) =>
-        sendResponse({ status: 'error', message: err instanceof Error ? err.message : String(err) }),
+        sendResponse({
+          status: 'error',
+          message: err instanceof Error ? err.message : String(err),
+        }),
       );
     return true;
   }
@@ -117,7 +143,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       } else {
         await chrome.alarms.clear(ALARM_NAME);
       }
-      await chrome.storage.local.set({ autoSyncEnabled: Boolean(message.enabled) });
+      await storage.set('autoSyncEnabled', Boolean(message.enabled));
       sendResponse({ ok: true });
     })();
     return true;

@@ -6,7 +6,7 @@ El proyecto implementa un pipeline modular en **TypeScript** para extraer videos
 
 ```mermaid
 flowchart TD
-    Chrome["Google Chrome (Sesión real del usuario)"] --> Ext["Chrome Extension MV3 (extension/)"]
+    Chrome["Google Chrome (Sesión real del usuario)"] --> Ext["Plasmo Extension MV3 (extension/build/chrome-mv3-prod)"]
     Ext -->|check-known / ingest JSON| Server["IngestServer (127.0.0.1:3847)"]
     Ext -->|Si sesión expiró| AuthAlert["POST /api/tiktok/auth-required -> Webhook"]
     Server -->|Early Stop / Deduplicación| Repo["ItemRepository (TypeORM + SQLite)"]

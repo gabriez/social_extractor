@@ -1,13 +1,12 @@
 {
+  "extends": "plasmo/templates/tsconfig.base",
+  "exclude": ["node_modules", "build", ".plasmo"],
+  "include": [".plasmo/index.d.ts", "src/**/*.ts", "src/**/*.tsx"],
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ES2022",
-    "moduleResolution": "Bundler",
-    "rootDir": "src",
-    "outDir": "dist",
     "strict": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true
-  },
-  "include": ["src/**/*.ts"]
+    "paths": {
+      "~*": ["./src/*"]
+    },
+    "baseUrl": "."
+  }
 }

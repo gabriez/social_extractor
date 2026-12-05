@@ -27,18 +27,19 @@ Montar el proyecto TypeScript con verificación estricta, dependencias mínimas 
 
 ---
 
-## Fase 2: Captura en Navegador Real (`extension/` — Chrome Extension MV3)
+## Fase 2: Captura en Navegador Real (`extension/` — Plasmo + TypeScript MV3)
 
-En lugar de automatizar el login con Playwright (donde TikTok bloquea o exige captchas en `/login`), la captura se ejecuta directamente dentro del Chrome real del usuario:
+En lugar de automatizar el login con Playwright (donde TikTok bloquea o exige captchas en `/login`), la captura se ejecuta directamente dentro del Chrome real del usuario mediante **Plasmo**:
 
 1. **Sesión en Chrome real:** El usuario mantiene su sesión iniciada en Google Chrome normalmente. Si la sesión llegara a expirar, la extensión notifica `AUTH_REQUIRED` al servidor local (alerta por webhook) para que el usuario inicie sesión en su pestaña.
-2. **Interceptor en `MAIN` world (`extension/src/page-interceptor.ts`):** Clona las respuestas `200 OK` ya ejecutadas y firmadas por TikTok (`fetch` / `XMLHttpRequest`) en `https://www.tiktok.com/*`:
+2. **Interceptor en `MAIN` world (`extension/src/contents/tiktok-interceptor.ts`):** Clona las respuestas `200 OK` ya ejecutadas y firmadas por TikTok (`fetch` / `XMLHttpRequest`) en `https://www.tiktok.com/*`:
    - `/api/favorite/item_list/` (`sourceType: 'liked'`)
    - `/api/user/collect/item_list/` (`sourceType: 'saved'`)
-3. **Controlador de pestañas y scroll (`extension/src/content.ts` + `background.ts`):**
+3. **Controlador de pestañas y scroll (`extension/src/contents/tiktok-scroller.ts` + `extension/src/background/index.ts`):**
    - Navega al perfil del usuario en Chrome, abre **Me gusta** y **Favoritos** y hace scroll progresivo.
    - Consulta `POST http://127.0.0.1:3847/api/tiktok/check-known` tras cada página; si todos los IDs ya existen en SQLite, detiene el scroll de esa pestaña (**corte temprano**).
-   - Se dispara manualmente desde `popup.html` o automáticamente cada 2 horas mediante `chrome.alarms`.
+   - Se dispara manualmente desde `extension/src/popup.tsx` (`@plasmohq/storage`) o automáticamente cada 2 horas mediante `chrome.alarms`.
+   - Para cargar en Chrome: `pnpm build:extension` y seleccionar `extension/build/chrome-mv3-prod`.
 
 ---
 
