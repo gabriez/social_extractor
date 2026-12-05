@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Social Extractor — TikTok Collector",
+  "version": "1.0.0",
+  "description": "Captures Liked and Saved TikTok video metadata inside your authenticated Chrome session and sends it to the local TypeScript ingest server.",
+  "permissions": [
+    "cookies",
+    "alarms",
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://www.tiktok.com/*",
+    "https://*.tiktok.com/*",
+    "http://127.0.0.1:3847/*"
+  ],
+  "background": {
+    "service_worker": "dist/background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Social Extractor"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.tiktok.com/*"],
+      "js": ["dist/page-interceptor.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://www.tiktok.com/*"],
+      "js": ["dist/content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -6,18 +6,13 @@ El proyecto implementa un pipeline modular en **TypeScript** para extraer videos
 
 ```mermaid
 flowchart TD
-    Human["Usuario (fallback: pnpm auth:bootstrap)"] -.->|Solo ante desafío manual| Profile["./browser_profile"]
-    Cron["Cron / Grok Bot"] --> Extract["CLI: extract.ts"]
-    Extract --> Session["TikTokSession (Playwright)"]
-    Profile --> Session
-    Session -->|Solo OTP por correo| OTP["Handshake OTP automático (Gmail -> stdin)"]
-    OTP -->|Sesión renovada| Extractor
-    Session -->|Desafío interactivo / fallo OTP| Abort["Audit AUTH_REQUIRED + Webhook Alert"]
-    Session -->|Activa| Extractor["TikTokExtractor (Intercepción JSON)"]
-    Extractor -->|Early Stop| Repo["ItemRepository (TypeORM + SQLite)"]
-    Extractor --> Downloader["MediaDownloader (.part -> rename)"]
+    Chrome["Google Chrome (Sesión real del usuario)"] --> Ext["Chrome Extension MV3 (extension/)"]
+    Ext -->|check-known / ingest JSON| Server["IngestServer (127.0.0.1:3847)"]
+    Ext -->|Si sesión expiró| AuthAlert["POST /api/tiktok/auth-required -> Webhook"]
+    Server -->|Early Stop / Deduplicación| Repo["ItemRepository (TypeORM + SQLite)"]
+    Server --> Downloader["MediaDownloader (.part -> rename)"]
     Downloader --> TempDir["./temp/tiktok/*.mp4"]
-    Extract --> Manifest["./temp/tiktok/manifest.json"]
+    Server --> Manifest["./temp/tiktok/manifest.json"]
     Manifest -->|Fuente de verdad| GrokBot["Grok Bot"]
     GrokBot --> WriteNote["CLI: write-note.ts (flag wx -> name-id.md)"]
     GrokBot --> Cleanup["CLI: cleanup.ts (Regex + Containment)"]
@@ -27,7 +22,7 @@ flowchart TD
     Cleanup --> TempDir
     Fail --> Repo
     Fail --> Manifest
-    Extract --> Audit["AuditLogger (logs/audit.jsonl)"]
+    Server --> Audit["AuditLogger (logs/audit.jsonl)"]
     Cleanup --> Audit
     WriteNote --> Audit
 ```

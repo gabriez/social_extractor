@@ -8,7 +8,7 @@ Este plan reemplaza el diseño previo en Python por una implementación en **Typ
 | :--- | :--- | :--- |
 | **Lenguaje y Runtime** | TypeScript sobre Node.js 24 (`pnpm`) | Tipado estricto, contratos verificables en compilación y mayor facilidad de auditoría. |
 | **Persistencia y ORM** | SQLite (`better-sqlite3`) + TypeORM | Almacenamiento local sin servidor con entidades declarativas, migraciones y trazabilidad de ejecuciones. |
-| **Autenticación** | Perfil persistente + **OTP automático por correo** + fallback **human-in-the-loop** | Si la sesión expira y solo solicita OTP por correo, Grok Bot resuelve el 2FA de forma autónoma sin intervención humana. El flujo manual (`auth:bootstrap` / `AUTH_REQUIRED`) aplica únicamente ante desafíos interactivos (CAPTCHA) o fallo de OTP. |
+| **Autenticación y Captura** | **Chrome Extension (Manifest V3) + Perfil real de Chrome** | El usuario inicia sesión en su Chrome habitual sin detección ni captchas de login; la extensión intercepta los JSON firmados en la pestaña y los envía al servidor local TypeScript (el código Playwright previo queda como respaldo para pruebas con Instagram). |
 | **Intercambio con Grok Bot** | Manifiesto temporal `./temp/tiktok/manifest.json` | Evita depender de `stdout` (que el agente puede olvidar); el agente relee ID, autor, URL y nombre exacto de archivo desde disco. |
 | **Convención de notas** | `/<red_social>/<categoria>/<name>-<id>.md` | Prioriza legibilidad en Obsidian manteniendo unicidad por ID. |
 
@@ -27,19 +27,18 @@ Montar el proyecto TypeScript con verificación estricta, dependencias mínimas 
 
 ---
 
-## Fase 2: Autenticación Autónoma con Fallback Human-in-the-Loop (`src/platforms/tiktok/session.ts`)
+## Fase 2: Captura en Navegador Real (`extension/` — Chrome Extension MV3)
 
-Mantener la sesión viva mediante un perfil persistente (`./browser_profile`), resolviendo automáticamente el 2FA por correo cuando corresponda y reservando la intervención humana únicamente para desafíos interactivos (sin automatizar CAPTCHAs).
+En lugar de automatizar el login con Playwright (donde TikTok bloquea o exige captchas en `/login`), la captura se ejecuta directamente dentro del Chrome real del usuario:
 
-1. **Verificación de estado en ejecuciones automáticas:**
-   - Al arrancar, navegar a `https://www.tiktok.com/foryou` y comprobar que el botón de login (`[data-e2e="top-login-button"]`) esté ausente y que no exista pantalla de verificación pendiente.
-   - Si la sesión está activa, continuar directamente a la Fase 3.
-2. **Re-autenticación autónoma con OTP por correo (sin intervención humana):**
-   - Si la sesión expiró y el flujo de login solo solicita código 2FA de 6 dígitos por correo, el script emite la señal de OTP con timestamp y espera el código por `stdin` (Grok Bot consulta Gmail y lo inyecta automáticamente, timeout de 60 s).
-   - Al completar el login, Chromium persiste `sessionid`, `ttwid` y `msToken` en `./browser_profile` y continúa directamente a la Fase 3.
-3. **Fallback Human-in-the-Loop (`AUTH_REQUIRED` + `pnpm auth:bootstrap`):**
-   - Si aparece un desafío interactivo (CAPTCHA) o falla el handshake OTP tras 2 intentos, **no reintentar en bucle**.
-   - Registrar `AUTH_REQUIRED` en `logs/audit.jsonl` y en `extraction_runs`, enviar alerta vía webhook (Telegram/Discord) y abortar limpiamente para que el usuario ejecute `pnpm auth:bootstrap` en navegador visible.
+1. **Sesión en Chrome real:** El usuario mantiene su sesión iniciada en Google Chrome normalmente. Si la sesión llegara a expirar, la extensión notifica `AUTH_REQUIRED` al servidor local (alerta por webhook) para que el usuario inicie sesión en su pestaña.
+2. **Interceptor en `MAIN` world (`extension/src/page-interceptor.ts`):** Clona las respuestas `200 OK` ya ejecutadas y firmadas por TikTok (`fetch` / `XMLHttpRequest`) en `https://www.tiktok.com/*`:
+   - `/api/favorite/item_list/` (`sourceType: 'liked'`)
+   - `/api/user/collect/item_list/` (`sourceType: 'saved'`)
+3. **Controlador de pestañas y scroll (`extension/src/content.ts` + `background.ts`):**
+   - Navega al perfil del usuario en Chrome, abre **Me gusta** y **Favoritos** y hace scroll progresivo.
+   - Consulta `POST http://127.0.0.1:3847/api/tiktok/check-known` tras cada página; si todos los IDs ya existen en SQLite, detiene el scroll de esa pestaña (**corte temprano**).
+   - Se dispara manualmente desde `popup.html` o automáticamente cada 2 horas mediante `chrome.alarms`.
 
 ---
 
@@ -47,12 +46,12 @@ Mantener la sesión viva mediante un perfil persistente (`./browser_profile`), r
 
 Capturar las respuestas JSON autenticadas del perfil, descargar los videos nuevos y persistir un manifiesto JSON temporal confiable para Grok Bot.
 
-### 3.1 Intercepción de Red (`src/platforms/tiktok/extractor.ts`)
-- Registrar `page.on('response')` filtrando respuestas `200 OK` de:
-  - `/api/favorite/item_list/` (`sourceType: 'liked'`)
-  - `/api/user/collect/item_list/` (`sourceType: 'saved'`)
-- Navegar a `https://www.tiktok.com/@<TIKTOK_USERNAME>`, abrir las pestañas **Me gusta** y **Favoritos** (usando selectores combinados `data-e2e` + `aria-label`/texto como respaldo) y hacer scroll progresivo.
-- **Corte temprano (Stop Condition):** Por cada lote interceptado (`itemList`), consultar en SQLite (`ItemRepository.hasAllItemIds`) si todos los `item.id` del lote ya existen. Al detectar un bloque completo ya registrado, detener el scroll de esa pestaña.
+### 3.1 Servidor Local de Ingesta (`src/server/ingest-server.ts`)
+- Escucha exclusivamente en `127.0.0.1:3847` (`pnpm serve:ingest`):
+  - `GET /health`: Estado del servicio.
+  - `POST /api/tiktok/check-known`: Evalúa `ItemRepository.hasAllItemIds` para habilitar corte temprano en la extensión.
+  - `POST /api/tiktok/ingest`: Recibe lotes de la extensión, normaliza con `parseTikTokResponse`, deduplica en SQLite (TypeORM), descarga videos nuevos y regenera `./temp/tiktok/manifest.json`.
+  - `POST /api/tiktok/auth-required`: Registra `AUTH_REQUIRED` en `extraction_runs` y envía alerta por webhook.
 
 ### 3.2 Descarga Atómica (`src/media/downloader.ts`)
 - Descargar cada video nuevo usando la sesión autenticada del contexto del navegador en `./temp/tiktok/`.

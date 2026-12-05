@@ -13,6 +13,8 @@ const envSchema = z.object({
   AUDIT_LOG_PATH: z.string().trim().default('./logs/audit.jsonl'),
   ALERT_WEBHOOK_URL: z.string().trim().default(''),
   OTP_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
+  INGEST_HOST: z.string().trim().default('127.0.0.1'),
+  INGEST_PORT: z.coerce.number().int().positive().default(3847),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

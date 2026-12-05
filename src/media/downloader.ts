@@ -48,3 +48,48 @@ export async function downloadMediaItem(params: {
     bytes: buffer.byteLength,
   };
 }
+
+export async function downloadMediaWithFetch(params: {
+  tempRootDir: string;
+  item: ExtractedItem;
+  cookieHeader?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<DownloadResult> {
+  const tempFilename = buildTempFilename(
+    params.item.platform,
+    params.item.itemId,
+    params.item.description || params.item.authorUsername,
+    'mp4',
+  );
+
+  const { platformDir, filePath } = resolveSafeTempPath(params.tempRootDir, tempFilename);
+  fs.mkdirSync(platformDir, { recursive: true });
+
+  const fetcher = params.fetchImpl ?? fetch;
+  const headers: Record<string, string> = {
+    referer: 'https://www.tiktok.com/',
+    'user-agent':
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  };
+  if (params.cookieHeader) {
+    headers.cookie = params.cookieHeader;
+  }
+
+  const response = await fetcher(params.item.downloadUrl, { headers });
+  if (!response.ok) {
+    throw new Error(
+      `Failed to download media ${params.item.itemId}: HTTP ${response.status}`,
+    );
+  }
+
+  const buffer = Buffer.from(await response.arrayBuffer());
+  const partPath = `${filePath}.part`;
+  fs.writeFileSync(partPath, buffer);
+  fs.renameSync(partPath, filePath);
+
+  return {
+    tempFilename,
+    filePath: path.resolve(filePath),
+    bytes: buffer.byteLength,
+  };
+}

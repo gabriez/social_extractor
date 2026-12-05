@@ -6,8 +6,10 @@
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",
+    "build:extension": "tsc -p extension/tsconfig.json",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
+    "serve:ingest": "tsx src/cli/serve-ingest.ts",
     "auth:bootstrap": "tsx src/cli/auth-bootstrap.ts",
     "extract:tiktok": "tsx src/cli/extract.ts --platform tiktok",
     "write-note": "tsx src/cli/write-note.ts",
