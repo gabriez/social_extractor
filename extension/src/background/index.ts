@@ -210,6 +210,14 @@ async function runTikTokSync(
     return { status: 'auth_required', message: 'Please log into TikTok in Chrome first.' };
   }
 
+  const antiBot = (await chrome.tabs
+    .sendMessage(tabId, { type: 'ANTI_BOT_CHECK' })
+    .catch(() => null)) as { closedAntiBot?: boolean } | null;
+
+  if (!antiBot?.closedAntiBot) {
+    return { status: 'error', message: 'TikTok anti-bot could not was closed. Please try again.' };
+  }
+
   await chrome.tabs.sendMessage(tabId, {
     type: 'SCROLL_TAB',
     sourceType: 'liked',

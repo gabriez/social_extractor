@@ -64,7 +64,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     sendResponse({ loggedIn: !isLoggedOut() });
     return;
   }
+
   if (message?.type === 'ANTI_BOT_CHECK') {
+    sleep(6000)
     const isBotCheck = Boolean(document.getElementById('captcha-verify-container-main-page'));
 
     if (isBotCheck) {
@@ -110,7 +112,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
       for (let i = 0; i < maxScrolls && !stopRequested; i += 1) {
         window.scrollBy(0, window.innerHeight * 2);
-        await sleep(1800);
+        await sleep(2000);
       }
 
       sendResponse({ status: 'done', stoppedEarly: stopRequested });
