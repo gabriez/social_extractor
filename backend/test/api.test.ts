@@ -25,8 +25,8 @@ describe('Express v1 API (Supertest)', () => {
       tempRootDir: path.join(tmpRoot, 'temp'),
       logger,
       downloadFn: async ({ tempRootDir, item }) => {
-        const filename = `TIKTOK-${item.itemId}-sample-video.mp4`;
-        const dir = path.join(tempRootDir, 'tiktok');
+        const filename = `${item.platform.toUpperCase()}-${item.itemId}-sample-video.mp4`;
+        const dir = path.join(tempRootDir, item.platform);
         fs.mkdirSync(dir, { recursive: true });
         const filePath = path.join(dir, filename);
         fs.writeFileSync(filePath, 'mock-mp4-bytes');
@@ -117,5 +117,38 @@ describe('Express v1 API (Supertest)', () => {
     const notFoundRes = await request(app).get('/api/v1/nonexistent');
     assert.equal(notFoundRes.status, 404);
     assert.equal(notFoundRes.body.error, 'Not Found');
+  });
+
+  it('POST /api/v1/platforms/instagram/ingest processes saved posts and rejects liked posts with 501', async () => {
+    const ingestRes = await request(app)
+      .post('/api/v1/platforms/instagram/ingest')
+      .send({
+        sourceType: 'saved',
+        cookieHeader: 'sessionid=ig123',
+        itemList: [
+          {
+            href: '/reel/C9xYz123/',
+            description: 'IG Saved Reel',
+          },
+        ],
+      });
+
+    assert.equal(ingestRes.status, 200);
+    assert.equal(ingestRes.body.itemsFound, 1);
+    assert.equal(ingestRes.body.itemsDownloaded, 1);
+
+    const manifestRes = await request(app).get('/api/v1/platforms/instagram/manifest');
+    assert.equal(manifestRes.status, 200);
+    assert.equal(manifestRes.body.items.length, 1);
+    assert.equal(manifestRes.body.items[0].tempFilename, 'INSTAGRAM-C9xYz123-sample-video.mp4');
+
+    const likedRes = await request(app)
+      .post('/api/v1/platforms/instagram/ingest')
+      .send({
+        sourceType: 'liked',
+        itemList: [{ href: '/reel/C9xYz123/' }],
+      });
+
+    assert.equal(likedRes.status, 501);
   });
 });

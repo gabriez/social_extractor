@@ -89,20 +89,28 @@ export async function downloadMediaWithYtDlp(params: {
   fs.mkdirSync(platformDir, { recursive: true });
 
   const partPath = `${filePath}.part`;
+  const tmpOutputPath = filePath.replace(/\.mp4$/, '.tmp.mp4');
   const binary = params.ytDlpPath || process.env.YT_DLP_PATH || 'yt-dlp';
   const runner: ExecFileFn =
     params.execFileFn ??
     ((file, args, options) => execFileAsync(file, args, options));
+
+  const referer =
+    params.item.platform === 'instagram'
+      ? 'https://www.instagram.com/'
+      : 'https://www.tiktok.com/';
 
   const args = [
     '--no-playlist',
     '--no-part',
     '--format',
     'mp4/best',
+    '--merge-output-format',
+    'mp4',
     '--output',
-    partPath,
+    tmpOutputPath,
     '--add-header',
-    'Referer:https://www.tiktok.com/',
+    `Referer:${referer}`,
   ];
 
   if (params.cookieHeader) {
@@ -113,14 +121,24 @@ export async function downloadMediaWithYtDlp(params: {
 
   try {
     await runner(binary, args, { timeout: 60_000 });
-    if (!fs.existsSync(partPath)) {
-      throw new Error(`yt-dlp completed without producing "${partPath}"`);
+    const producedPath = fs.existsSync(tmpOutputPath)
+      ? tmpOutputPath
+      : fs.existsSync(partPath)
+        ? partPath
+        : fs.existsSync(filePath)
+          ? filePath
+          : null;
+
+    if (!producedPath) {
+      throw new Error(`yt-dlp completed without producing "${tmpOutputPath}"`);
     }
-    const stat = fs.statSync(partPath);
+    const stat = fs.statSync(producedPath);
     if (stat.size === 0) {
       throw new Error(`yt-dlp produced an empty file for ${params.item.itemId}`);
     }
-    fs.renameSync(partPath, filePath);
+    if (producedPath !== filePath) {
+      fs.renameSync(producedPath, filePath);
+    }
     return {
       tempFilename,
       filePath: path.resolve(filePath),
@@ -128,6 +146,9 @@ export async function downloadMediaWithYtDlp(params: {
       method: 'yt-dlp',
     };
   } catch (err) {
+    if (fs.existsSync(tmpOutputPath)) {
+      fs.rmSync(tmpOutputPath, { force: true });
+    }
     if (fs.existsSync(partPath)) {
       fs.rmSync(partPath, { force: true });
     }
@@ -204,7 +225,10 @@ export async function downloadMedia(params: {
       ytDlpPath: params.ytDlpPath,
       execFileFn: params.execFileFn,
     });
-  } catch {
+  } catch (err) {
+    if (params.item.platform === 'instagram' || !params.item.downloadUrl) {
+      throw err;
+    }
     return downloadMediaWithAxios({
       tempRootDir: params.tempRootDir,
       item: params.item,

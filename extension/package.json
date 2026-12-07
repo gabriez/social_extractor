@@ -32,6 +32,8 @@
     "host_permissions": [
       "https://www.tiktok.com/*",
       "https://*.tiktok.com/*",
+      "https://www.instagram.com/*",
+      "https://*.instagram.com/*",
       "http://127.0.0.1:3847/*"
     ]
   }
