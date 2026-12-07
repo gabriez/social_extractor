@@ -64,6 +64,24 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     sendResponse({ loggedIn: !isLoggedOut() });
     return;
   }
+  if (message?.type === 'ANTI_BOT_CHECK') {
+    const isBotCheck = Boolean(document.getElementById('captcha-verify-container-main-page'));
+
+    if (isBotCheck) {
+      document.getElementById('captcha_close_button')?.click();
+
+      const isBotCheckAfter = Boolean(document.getElementById('captcha-verify-container-main-page'));
+      if (isBotCheckAfter) {
+        sendResponse({ closedAntiBot: true });
+        return;
+      }
+
+      sendResponse({ closedAntiBot: false });
+      return;
+    }
+    sendResponse({ closedAntiBot: true });
+    return;
+  }
 
   if (message?.type === 'SCROLL_TAB') {
     stopRequested = false;
