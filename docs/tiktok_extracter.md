@@ -47,12 +47,13 @@ En lugar de automatizar el login con Playwright (donde TikTok bloquea o exige ca
 
 Capturar las respuestas JSON autenticadas del perfil, descargar los videos nuevos y persistir un manifiesto JSON temporal confiable para Grok Bot.
 
-### 3.1 Servidor Local de Ingesta (`src/server/ingest-server.ts`)
-- Escucha exclusivamente en `127.0.0.1:3847` (`pnpm serve:ingest`):
-  - `GET /health`: Estado del servicio.
-  - `POST /api/tiktok/check-known`: Evalúa `ItemRepository.hasAllItemIds` para habilitar corte temprano en la extensión.
-  - `POST /api/tiktok/ingest`: Recibe lotes de la extensión, normaliza con `parseTikTokResponse`, deduplica en SQLite (TypeORM), descarga videos nuevos y regenera `./temp/tiktok/manifest.json`.
-  - `POST /api/tiktok/auth-required`: Registra `AUTH_REQUIRED` en `extraction_runs` y envía alerta por webhook.
+### 3.1 API Local Express (`backend/src/api/`)
+- Escucha exclusivamente en `127.0.0.1:3847` (`pnpm serve:ingest`) bajo el prefijo `/api/v1`:
+  - `GET /api/v1/health`: Estado del servidor y SQLite.
+  - `POST /api/v1/platforms/:platform/check-known`: Evalúa `ItemRepository.hasAllItemIds` para habilitar corte temprano en la extensión.
+  - `POST /api/v1/platforms/:platform/ingest`: Recibe lotes de la extensión, normaliza con `parseTikTokResponse`, deduplica en SQLite (TypeORM), descarga videos nuevos y regenera `./temp/:platform/manifest.json`.
+  - `POST /api/v1/platforms/:platform/auth-required`: Registra `AUTH_REQUIRED` en `extraction_runs` y envía alerta por webhook.
+  - `GET /api/v1/platforms/:platform/manifest`, `/runs` y `/items`: Consulta de manifiesto pendiente y auditoría en SQLite.
 
 ### 3.2 Descarga Atómica (`src/media/downloader.ts`)
 - Descargar cada video nuevo usando la sesión autenticada del contexto del navegador en `./temp/tiktok/`.

@@ -1,5 +1,5 @@
 import { In, type DataSource, type Repository } from 'typeorm';
-import type { ExtractedItem, Platform } from '../../domain/types.js';
+import type { ExtractedItem, ItemStatus, Platform } from '../../domain/types.js';
 import { MediaItemEntity } from '../entities/media-item.entity.js';
 
 export class ItemRepository {
@@ -98,6 +98,20 @@ export class ItemRepository {
     return this.repo.find({
       where: { platform, status: 'downloaded' },
       order: { extractedAt: 'ASC' },
+    });
+  }
+
+  async listByPlatform(
+    platform: Platform,
+    options: { status?: ItemStatus; limit?: number } = {},
+  ): Promise<MediaItemEntity[]> {
+    return this.repo.find({
+      where: {
+        platform,
+        ...(options.status ? { status: options.status } : {}),
+      },
+      order: { extractedAt: 'DESC' },
+      take: options.limit ?? 20,
     });
   }
 }

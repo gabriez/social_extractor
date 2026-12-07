@@ -60,7 +60,9 @@ async function handleApiBatch(
       .filter(Boolean);
 
     if (itemIds.length > 0) {
-      const check = await postJson<{ allKnown?: boolean }>('/api/tiktok/check-known', { itemIds });
+      const check = await postJson<{ allKnown?: boolean }>('/api/v1/platforms/tiktok/check-known', {
+        itemIds,
+      });
       if (check?.allKnown) {
         if (tabId !== undefined) {
           await chrome.tabs.sendMessage(tabId, { type: 'STOP_TAB_SYNC' }).catch(() => {});
@@ -69,7 +71,7 @@ async function handleApiBatch(
       }
     }
 
-    const ingestResult = await postJson<IngestSyncSummary>('/api/tiktok/ingest', {
+    const ingestResult = await postJson<IngestSyncSummary>('/api/v1/platforms/tiktok/ingest', {
       sourceType,
       cookieHeader,
       itemList: chunk,
@@ -124,7 +126,7 @@ async function runFullSync(
     .catch(() => null)) as { loggedIn?: boolean } | null;
 
   if (authCheck && authCheck.loggedIn === false) {
-    await postJson('/api/tiktok/auth-required', {
+    await postJson('/api/v1/platforms/tiktok/auth-required', {
       reason: 'TikTok session is logged out in Chrome.',
     }).catch(() => {});
     return { status: 'auth_required', message: 'Please log into TikTok in Chrome first.' };

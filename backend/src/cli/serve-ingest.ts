@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { createIngestServer } from '../server/ingest-server.js';
+import { createApiApp } from '../api/app.js';
 import { AuditLogger } from '../shared/audit-logger.js';
 import { loadConfig } from '../shared/config.js';
 import { initializeDataSource } from '../storage/data-source.js';
@@ -9,20 +9,20 @@ async function main(): Promise<void> {
   const logger = new AuditLogger(config.AUDIT_LOG_PATH, `ingest-server-${Date.now()}`);
   const ds = await initializeDataSource(config.DB_PATH);
 
-  const server = createIngestServer({
+  const app = createApiApp({
     dataSource: ds,
     tempRootDir: config.TEMP_DIR,
     logger,
     alertWebhookUrl: config.ALERT_WEBHOOK_URL,
   });
 
-  server.listen(config.INGEST_PORT, config.INGEST_HOST, () => {
-    logger.info('ingest.server.listening', {
+  const server = app.listen(config.INGEST_PORT, config.INGEST_HOST, () => {
+    logger.info('api.server.listening', {
       host: config.INGEST_HOST,
       port: config.INGEST_PORT,
     });
     process.stdout.write(
-      `Ingest server listening on http://${config.INGEST_HOST}:${config.INGEST_PORT}\n`,
+      `Express API listening on http://${config.INGEST_HOST}:${config.INGEST_PORT}/api/v1\n`,
     );
   });
 

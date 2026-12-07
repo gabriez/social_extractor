@@ -7,8 +7,8 @@ El proyecto implementa un pipeline modular en **TypeScript** para extraer videos
 ```mermaid
 flowchart TD
     Chrome["Google Chrome (Sesión real del usuario)"] --> Ext["Plasmo Extension MV3 (extension/build/chrome-mv3-prod)"]
-    Ext -->|check-known / ingest JSON| Server["IngestServer (127.0.0.1:3847)"]
-    Ext -->|Si sesión expiró| AuthAlert["POST /api/tiktok/auth-required -> Webhook"]
+    Ext -->|"/api/v1/platforms/:platform/*"| Server["Express 5 API (backend/ -> 127.0.0.1:3847)"]
+    Ext -->|Si sesión expiró| AuthAlert["POST /api/v1/platforms/tiktok/auth-required -> Webhook"]
     Server -->|Early Stop / Deduplicación| Repo["ItemRepository (TypeORM + SQLite)"]
     Server --> Downloader["MediaDownloader (.part -> rename)"]
     Downloader --> TempDir["./temp/tiktok/*.mp4"]
@@ -32,38 +32,21 @@ flowchart TD
 ## Estructura de directorios
 
 ```text
-src/
-├── domain/
-│   ├── platform-extractor.ts      # Interfaz común para TikTok, Instagram, etc.
-│   ├── types.ts                   # Tipos de dominio (Platform, SourceType, ItemStatus, Manifest)
-│   └── taxonomy.ts                # Lista cerrada de categorías y validación de tags
-├── storage/
-│   ├── data-source.ts             # TypeORM DataSource (better-sqlite3, modo WAL)
-│   ├── entities/
-│   │   ├── media-item.entity.ts   # Entidad MediaItem (@Entity)
-│   │   └── extraction-run.entity.ts # Entidad ExtractionRun (@Entity)
-│   └── repositories/
-│       ├── item.repository.ts     # Deduplicación, early-stop y transiciones de estado
-│       └── run.repository.ts      # Registro de corridas y auditoría
-├── platforms/
-│   └── tiktok/
-│       ├── session.ts             # Verificación de sesión y bootstrap human-in-the-loop
-│       ├── extractor.ts           # Intercepción de /api/favorite/item_list/ y /api/user/collect/item_list/
-│       └── parser.ts              # Normalización de payloads TikTok -> ExtractedItem
-├── media/
-│   ├── downloader.ts              # Descarga atómica (.part -> archivo final)
-│   └── manifest.ts                # Lectura/escritura atómica de ./temp/<platform>/manifest.json
-├── shared/
-│   ├── config.ts                  # Validación estricta de .env con Zod
-│   ├── audit-logger.ts            # Registro JSONL en logs/audit.jsonl + salida por stderr
-│   ├── guardrails.ts              # Regex de nombres, contención de rutas y validación de notas
-│   └── notifier.ts                # Alertas por webhook (Telegram/Discord)
-└── cli/
-    ├── auth-bootstrap.ts          # Login manual en navegador visible
-    ├── extract.ts                 # Orquestador de extracción + descarga + manifest.json
-    ├── write-note.ts              # Creación exclusiva (wx) de /<platform>/<category>/<name>-<id>.md
-    ├── cleanup.ts                 # Validación, status=processed, borrado temporal y actualización de manifest
-    └── fail.ts                    # Marcado de ítems corruptos como status=failed
+extension/                         # Chrome Extension (Plasmo MV3 + TS)
+backend/
+└── src/
+    ├── api/
+    │   ├── app.ts                 # Express 5 app factory (CORS, JSON limit, errorHandler)
+    │   ├── routes/                # health.routes.ts, platform.routes.ts (/api/v1)
+    │   ├── controllers/           # platform.controller.ts
+    │   ├── middlewares/           # validate.ts (Zod), error-handler.ts
+    │   └── schemas/               # platform.schemas.ts
+    ├── domain/                    # platform-extractor.ts, types.ts, taxonomy.ts
+    ├── storage/                   # data-source.ts, entities/, repositories/
+    ├── platforms/tiktok/          # parser.ts (+ respaldo Playwright)
+    ├── media/                     # downloader.ts, manifest.ts
+    ├── shared/                    # config.ts, audit-logger.ts, guardrails.ts, notifier.ts
+    └── cli/                       # serve-ingest.ts, write-note.ts, cleanup.ts, fail.ts
 ```
 
 ---

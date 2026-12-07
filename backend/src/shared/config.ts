@@ -1,6 +1,11 @@
 import dotenv from 'dotenv';
+import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const WORKSPACE_ROOT = path.resolve(__dirname, '..', '..', '..');
 
 const envSchema = z.object({
   TIKTOK_EMAIL: z.string().trim().default(''),
@@ -19,18 +24,28 @@ const envSchema = z.object({
 
 export type AppConfig = z.infer<typeof envSchema>;
 
+function resolveFromWorkspace(target: string): string {
+  return path.isAbsolute(target) ? target : path.resolve(WORKSPACE_ROOT, target);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
-  dotenv.config({ quiet: true });
+  const rootEnvPath = path.join(WORKSPACE_ROOT, '.env');
+  if (fs.existsSync(rootEnvPath)) {
+    dotenv.config({ path: rootEnvPath, quiet: true });
+  } else {
+    dotenv.config({ quiet: true });
+  }
+
   const parsed = envSchema.parse(env);
 
   return {
     ...parsed,
-    DB_PATH: parsed.DB_PATH === ':memory:' ? ':memory:' : path.resolve(parsed.DB_PATH),
-    TEMP_DIR: path.resolve(parsed.TEMP_DIR),
-    BROWSER_PROFILE_DIR: path.resolve(parsed.BROWSER_PROFILE_DIR),
+    DB_PATH: parsed.DB_PATH === ':memory:' ? ':memory:' : resolveFromWorkspace(parsed.DB_PATH),
+    TEMP_DIR: resolveFromWorkspace(parsed.TEMP_DIR),
+    BROWSER_PROFILE_DIR: resolveFromWorkspace(parsed.BROWSER_PROFILE_DIR),
     OBSIDIAN_VAULT_DIR: parsed.OBSIDIAN_VAULT_DIR
-      ? path.resolve(parsed.OBSIDIAN_VAULT_DIR)
+      ? resolveFromWorkspace(parsed.OBSIDIAN_VAULT_DIR)
       : '',
-    AUDIT_LOG_PATH: path.resolve(parsed.AUDIT_LOG_PATH),
+    AUDIT_LOG_PATH: resolveFromWorkspace(parsed.AUDIT_LOG_PATH),
   };
 }

@@ -1,0 +1,44 @@
+{
+  "name": "social-extracter-backend",
+  "version": "1.0.0",
+  "description": "Express + TypeScript backend for Social Extractor (TypeORM + SQLite + CLI guardrails)",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "serve:ingest": "tsx src/cli/serve-ingest.ts",
+    "auth:bootstrap": "tsx src/cli/auth-bootstrap.ts",
+    "extract:tiktok": "tsx src/cli/extract.ts --platform tiktok",
+    "write-note": "tsx src/cli/write-note.ts",
+    "cleanup": "tsx src/cli/cleanup.ts",
+    "fail": "tsx src/cli/fail.ts"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.3.0",
+    "playwright": "^1.65.2",
+    "reflect-metadata": "^0.2.2",
+    "typeorm": "^1.1.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.4",
+    "@types/supertest": "^7.2.1",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3",
+      "esbuild"
+    ]
+  }
+}

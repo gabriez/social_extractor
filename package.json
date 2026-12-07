@@ -1,50 +1,31 @@
 {
   "name": "social_extracter",
   "version": "1.0.0",
-  "description": "TypeScript social media video extractor with TypeORM/SQLite, audit logging, and Grok Bot guardrails",
-  "type": "module",
-  "main": "dist/index.js",
+  "description": "Social media video extractor workspace (backend/ Express + TypeORM/SQLite and extension/ Plasmo MV3)",
+  "private": true,
   "scripts": {
-    "build": "tsc",
+    "build": "pnpm --dir backend build && pnpm --dir extension build",
+    "build:backend": "pnpm --dir backend build",
     "build:extension": "pnpm --dir extension build",
     "dev:extension": "pnpm --dir extension dev",
-    "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test test/*.test.ts",
-    "serve:ingest": "tsx src/cli/serve-ingest.ts",
-    "auth:bootstrap": "tsx src/cli/auth-bootstrap.ts",
-    "extract:tiktok": "tsx src/cli/extract.ts --platform tiktok",
-    "write-note": "tsx src/cli/write-note.ts",
-    "cleanup": "tsx src/cli/cleanup.ts",
-    "fail": "tsx src/cli/fail.ts"
+    "typecheck": "pnpm --dir backend typecheck && pnpm --dir extension typecheck",
+    "test": "pnpm --dir backend test",
+    "serve:ingest": "pnpm --dir backend serve:ingest",
+    "write-note": "pnpm --dir backend write-note",
+    "cleanup": "pnpm --dir backend cleanup",
+    "fail": "pnpm --dir backend fail",
+    "auth:bootstrap": "pnpm --dir backend auth:bootstrap",
+    "extract:tiktok": "pnpm --dir backend extract:tiktok"
   },
   "keywords": [
     "tiktok",
     "extractor",
+    "express",
     "typeorm",
     "sqlite",
+    "plasmo",
     "obsidian"
   ],
-  "author": "",
   "license": "ISC",
-  "packageManager": "pnpm@10.33.0",
-  "dependencies": {
-    "better-sqlite3": "^13.2.0",
-    "dotenv": "^17.2.3",
-    "playwright": "^1.56.1",
-    "reflect-metadata": "^0.2.2",
-    "typeorm": "^1.1.4",
-    "zod": "^4.1.12"
-  },
-  "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
-    "@types/node": "^24.9.1",
-    "tsx": "^4.20.6",
-    "typescript": "^5.9.3"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "better-sqlite3",
-      "esbuild"
-    ]
-  }
+  "packageManager": "pnpm@10.33.0"
 }
