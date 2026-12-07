@@ -1,14 +1,35 @@
+import axios from 'axios';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import type { APIRequestContext } from 'playwright';
 import type { ExtractedItem } from '../domain/types.js';
 import { buildTempFilename, resolveSafeTempPath } from '../shared/guardrails.js';
+
+const execFileAsync = promisify(execFile);
 
 export interface DownloadResult {
   tempFilename: string;
   filePath: string;
   bytes: number;
+  method?: 'yt-dlp' | 'axios' | 'playwright';
 }
+
+export type ExecFileFn = (
+  file: string,
+  args: string[],
+  options: { timeout: number },
+) => Promise<{ stdout: string; stderr: string }>;
+
+export type AxiosGetFn = (
+  url: string,
+  config: {
+    responseType: 'arraybuffer';
+    timeout: number;
+    headers: Record<string, string>;
+  },
+) => Promise<{ status: number; data: ArrayBuffer }>;
 
 export async function downloadMediaItem(params: {
   request: APIRequestContext;
@@ -46,14 +67,16 @@ export async function downloadMediaItem(params: {
     tempFilename,
     filePath: path.resolve(filePath),
     bytes: buffer.byteLength,
+    method: 'playwright',
   };
 }
 
-export async function downloadMediaWithFetch(params: {
+export async function downloadMediaWithYtDlp(params: {
   tempRootDir: string;
   item: ExtractedItem;
   cookieHeader?: string;
-  fetchImpl?: typeof fetch;
+  ytDlpPath?: string;
+  execFileFn?: ExecFileFn;
 }): Promise<DownloadResult> {
   const tempFilename = buildTempFilename(
     params.item.platform,
@@ -65,7 +88,69 @@ export async function downloadMediaWithFetch(params: {
   const { platformDir, filePath } = resolveSafeTempPath(params.tempRootDir, tempFilename);
   fs.mkdirSync(platformDir, { recursive: true });
 
-  const fetcher = params.fetchImpl ?? fetch;
+  const partPath = `${filePath}.part`;
+  const binary = params.ytDlpPath || process.env.YT_DLP_PATH || 'yt-dlp';
+  const runner: ExecFileFn =
+    params.execFileFn ??
+    ((file, args, options) => execFileAsync(file, args, options));
+
+  const args = [
+    '--no-playlist',
+    '--no-part',
+    '--format',
+    'mp4/best',
+    '--output',
+    partPath,
+    '--add-header',
+    'Referer:https://www.tiktok.com/',
+  ];
+
+  if (params.cookieHeader) {
+    args.push('--add-header', `Cookie:${params.cookieHeader}`);
+  }
+
+  args.push(params.item.videoUrl);
+
+  try {
+    await runner(binary, args, { timeout: 60_000 });
+    if (!fs.existsSync(partPath)) {
+      throw new Error(`yt-dlp completed without producing "${partPath}"`);
+    }
+    const stat = fs.statSync(partPath);
+    if (stat.size === 0) {
+      throw new Error(`yt-dlp produced an empty file for ${params.item.itemId}`);
+    }
+    fs.renameSync(partPath, filePath);
+    return {
+      tempFilename,
+      filePath: path.resolve(filePath),
+      bytes: stat.size,
+      method: 'yt-dlp',
+    };
+  } catch (err) {
+    if (fs.existsSync(partPath)) {
+      fs.rmSync(partPath, { force: true });
+    }
+    throw err;
+  }
+}
+
+export async function downloadMediaWithAxios(params: {
+  tempRootDir: string;
+  item: ExtractedItem;
+  cookieHeader?: string;
+  axiosGetFn?: AxiosGetFn;
+}): Promise<DownloadResult> {
+  const tempFilename = buildTempFilename(
+    params.item.platform,
+    params.item.itemId,
+    params.item.description || params.item.authorUsername,
+    'mp4',
+  );
+
+  const { platformDir, filePath } = resolveSafeTempPath(params.tempRootDir, tempFilename);
+  fs.mkdirSync(platformDir, { recursive: true });
+
   const headers: Record<string, string> = {
     referer: 'https://www.tiktok.com/',
     'user-agent':
@@ -75,14 +160,22 @@ export async function downloadMediaWithFetch(params: {
     headers.cookie = params.cookieHeader;
   }
 
-  const response = await fetcher(params.item.downloadUrl, { headers });
-  if (!response.ok) {
+  const getFn: AxiosGetFn =
+    params.axiosGetFn ?? ((url, config) => axios.get<ArrayBuffer>(url, config));
+
+  const response = await getFn(params.item.downloadUrl, {
+    responseType: 'arraybuffer',
+    timeout: 30_000,
+    headers,
+  });
+
+  if (response.status < 200 || response.status >= 300) {
     throw new Error(
       `Failed to download media ${params.item.itemId}: HTTP ${response.status}`,
     );
   }
 
-  const buffer = Buffer.from(await response.arrayBuffer());
+  const buffer = Buffer.from(response.data);
   const partPath = `${filePath}.part`;
   fs.writeFileSync(partPath, buffer);
   fs.renameSync(partPath, filePath);
@@ -91,5 +184,32 @@ export async function downloadMediaWithFetch(params: {
     tempFilename,
     filePath: path.resolve(filePath),
     bytes: buffer.byteLength,
+    method: 'axios',
   };
+}
+
+export async function downloadMedia(params: {
+  tempRootDir: string;
+  item: ExtractedItem;
+  cookieHeader?: string;
+  ytDlpPath?: string;
+  execFileFn?: ExecFileFn;
+  axiosGetFn?: AxiosGetFn;
+}): Promise<DownloadResult> {
+  try {
+    return await downloadMediaWithYtDlp({
+      tempRootDir: params.tempRootDir,
+      item: params.item,
+      cookieHeader: params.cookieHeader,
+      ytDlpPath: params.ytDlpPath,
+      execFileFn: params.execFileFn,
+    });
+  } catch {
+    return downloadMediaWithAxios({
+      tempRootDir: params.tempRootDir,
+      item: params.item,
+      cookieHeader: params.cookieHeader,
+      axiosGetFn: params.axiosGetFn,
+    });
+  }
 }

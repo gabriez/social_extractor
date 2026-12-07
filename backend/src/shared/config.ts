@@ -20,6 +20,7 @@ const envSchema = z.object({
   OTP_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   INGEST_HOST: z.string().trim().default('127.0.0.1'),
   INGEST_PORT: z.coerce.number().int().positive().default(3847),
+  YT_DLP_PATH: z.string().trim().default('yt-dlp'),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

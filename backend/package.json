@@ -16,6 +16,7 @@
     "fail": "tsx src/cli/fail.ts"
   },
   "dependencies": {
+    "axios": "^1.22.0",
     "better-sqlite3": "^13.2.0",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",

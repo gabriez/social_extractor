@@ -1,6 +1,10 @@
-import { In, type DataSource, type Repository } from 'typeorm';
-import type { ExtractedItem, ItemStatus, Platform } from '../../domain/types.js';
-import { MediaItemEntity } from '../entities/media-item.entity.js';
+import { type DataSource, In, type Repository } from "typeorm";
+import type {
+  ExtractedItem,
+  ItemStatus,
+  Platform,
+} from "../../domain/types.js";
+import { MediaItemEntity } from "../entities/media-item.entity.js";
 
 export class ItemRepository {
   private readonly repo: Repository<MediaItemEntity>;
@@ -41,7 +45,7 @@ export class ItemRepository {
       description: item.description,
       videoUrl: item.videoUrl,
       tempFilename: null,
-      status: 'extracted',
+      status: "extracted",
       errorMessage: null,
       rawJson: item.rawJson,
       extractedAt: item.extractedAt,
@@ -62,42 +66,53 @@ export class ItemRepository {
     });
 
     existing.tempFilename = tempFilename;
-    existing.status = 'downloaded';
+    existing.status = "downloaded";
     existing.errorMessage = null;
     return this.repo.save(existing);
   }
 
-  async findByTempFilename(tempFilename: string): Promise<MediaItemEntity | null> {
+  async findByTempFilename(
+    tempFilename: string,
+  ): Promise<MediaItemEntity | null> {
     return this.repo.findOne({ where: { tempFilename } });
   }
 
-  async markProcessedByFilename(tempFilename: string): Promise<MediaItemEntity> {
+  async markProcessedByFilename(
+    tempFilename: string,
+  ): Promise<MediaItemEntity> {
     const existing = await this.repo.findOne({ where: { tempFilename } });
     if (!existing) {
-      throw new Error(`No media item found in SQLite for temp filename "${tempFilename}"`);
+      throw new Error(
+        `No media item found in SQLite for temp filename "${tempFilename}"`,
+      );
     }
 
-    existing.status = 'processed';
+    existing.status = "processed";
     existing.processedAt = new Date();
     existing.errorMessage = null;
     return this.repo.save(existing);
   }
 
-  async markFailedByFilename(tempFilename: string, reason: string): Promise<MediaItemEntity> {
+  async markFailedByFilename(
+    tempFilename: string,
+    reason: string,
+  ): Promise<MediaItemEntity> {
     const existing = await this.repo.findOne({ where: { tempFilename } });
     if (!existing) {
-      throw new Error(`No media item found in SQLite for temp filename "${tempFilename}"`);
+      throw new Error(
+        `No media item found in SQLite for temp filename "${tempFilename}"`,
+      );
     }
 
-    existing.status = 'failed';
+    existing.status = "failed";
     existing.errorMessage = reason;
     return this.repo.save(existing);
   }
 
   async getPendingDownloaded(platform: Platform): Promise<MediaItemEntity[]> {
     return this.repo.find({
-      where: { platform, status: 'downloaded' },
-      order: { extractedAt: 'ASC' },
+      where: { platform, status: "downloaded" },
+      order: { extractedAt: "ASC" },
     });
   }
 
@@ -110,7 +125,7 @@ export class ItemRepository {
         platform,
         ...(options.status ? { status: options.status } : {}),
       },
-      order: { extractedAt: 'DESC' },
+      order: { extractedAt: "DESC" },
       take: options.limit ?? 20,
     });
   }

@@ -1,15 +1,26 @@
-import type { Request, Response } from 'express';
-import type { DataSource } from 'typeorm';
-import { buildManifestItemsFromEntities } from '../../cli/extract.js';
-import type { ExtractedItem, ItemStatus, Platform, SourceType } from '../../domain/types.js';
-import { downloadMediaWithFetch, type DownloadResult } from '../../media/downloader.js';
-import { readManifest, writeManifestAtomic } from '../../media/manifest.js';
-import { parseTikTokResponse, type TikTokApiRawItem } from '../../platforms/tiktok/parser.js';
-import type { AuditLogger } from '../../shared/audit-logger.js';
-import { sendWebhookAlert } from '../../shared/notifier.js';
-import { ItemRepository } from '../../storage/repositories/item.repository.js';
-import { RunRepository } from '../../storage/repositories/run.repository.js';
-import { HttpError } from '../middlewares/error-handler.js';
+import type { Request, Response } from "express";
+import type { DataSource } from "typeorm";
+import { buildManifestItemsFromEntities } from "../../cli/extract.js";
+import type {
+  ExtractedItem,
+  ItemStatus,
+  Platform,
+  SourceType,
+} from "../../domain/types.js";
+import {
+  type DownloadResult,
+  downloadMedia,
+} from "../../media/downloader.js";
+import { readManifest, writeManifestAtomic } from "../../media/manifest.js";
+import {
+  parseTikTokResponse,
+  type TikTokApiRawItem,
+} from "../../platforms/tiktok/parser.js";
+import type { AuditLogger } from "../../shared/audit-logger.js";
+import { sendWebhookAlert } from "../../shared/notifier.js";
+import { ItemRepository } from "../../storage/repositories/item.repository.js";
+import { RunRepository } from "../../storage/repositories/run.repository.js";
+import { HttpError } from "../middlewares/error-handler.js";
 
 export interface PlatformControllerDeps {
   dataSource: DataSource;
@@ -27,13 +38,15 @@ export class PlatformController {
   private readonly itemRepo: ItemRepository;
   private readonly runRepo: RunRepository;
   private readonly deps: PlatformControllerDeps;
-  private readonly downloader: NonNullable<PlatformControllerDeps['downloadFn']>;
+  private readonly downloader: NonNullable<
+    PlatformControllerDeps["downloadFn"]
+  >;
 
   constructor(deps: PlatformControllerDeps) {
     this.deps = deps;
     this.itemRepo = new ItemRepository(deps.dataSource);
     this.runRepo = new RunRepository(deps.dataSource);
-    this.downloader = deps.downloadFn ?? downloadMediaWithFetch;
+    this.downloader = deps.downloadFn ?? downloadMedia;
   }
 
   checkKnown = async (_req: Request, res: Response): Promise<void> => {
@@ -46,8 +59,11 @@ export class PlatformController {
 
   ingest = async (_req: Request, res: Response): Promise<void> => {
     const { platform } = res.locals.params as { platform: Platform };
-    if (platform !== 'tiktok') {
-      throw new HttpError(501, `Ingest for platform "${platform}" is not implemented yet`);
+    if (platform !== "tiktok") {
+      throw new HttpError(
+        501,
+        `Ingest for platform "${platform}" is not implemented yet`,
+      );
     }
 
     const body = res.locals.body as {
@@ -61,7 +77,11 @@ export class PlatformController {
     await this.runRepo.startRun(runId, platform);
 
     const parsed = parseTikTokResponse(
-      { statusCode: 0, hasMore: true, itemList: body.itemList as TikTokApiRawItem[] },
+      {
+        statusCode: 0,
+        hasMore: true,
+        itemList: body.itemList as TikTokApiRawItem[],
+      },
       body.sourceType,
     );
 
@@ -79,16 +99,20 @@ export class PlatformController {
           item,
           cookieHeader: body.cookieHeader,
         });
-        await this.itemRepo.markDownloaded(platform, item.itemId, downloaded.tempFilename);
+        await this.itemRepo.markDownloaded(
+          platform,
+          item.itemId,
+          downloaded.tempFilename,
+        );
         itemsDownloaded += 1;
-        this.deps.logger.info('api.media.downloaded', {
+        this.deps.logger.info("api.media.downloaded", {
           platform,
           itemId: item.itemId,
           tempFilename: downloaded.tempFilename,
           bytes: downloaded.bytes,
         });
       } catch (err: unknown) {
-        this.deps.logger.warn('api.media.download_failed', {
+        this.deps.logger.warn("api.media.download_failed", {
           platform,
           itemId: item.itemId,
           error: err instanceof Error ? err.message : String(err),
@@ -97,7 +121,10 @@ export class PlatformController {
     }
 
     const pendingEntities = await this.itemRepo.getPendingDownloaded(platform);
-    const manifestItems = buildManifestItemsFromEntities(pendingEntities, this.deps.tempRootDir);
+    const manifestItems = buildManifestItemsFromEntities(
+      pendingEntities,
+      this.deps.tempRootDir,
+    );
     const manifestPath = writeManifestAtomic(this.deps.tempRootDir, {
       runId,
       platform,
@@ -106,7 +133,7 @@ export class PlatformController {
     });
 
     await this.runRepo.completeRun(runId, { itemsFound, itemsDownloaded });
-    this.deps.logger.info('api.ingest.completed', {
+    this.deps.logger.info("api.ingest.completed", {
       platform,
       sourceType: body.sourceType,
       itemsFound,
@@ -115,7 +142,7 @@ export class PlatformController {
     });
 
     res.json({
-      status: 'ok',
+      status: "ok",
       runId,
       platform,
       itemsFound,
@@ -132,16 +159,16 @@ export class PlatformController {
     const runId = `${new Date().toISOString()}-${platform}-ext`;
     await this.runRepo.startRun(runId, platform);
     await this.runRepo.markAuthRequired(runId, reason);
-    this.deps.logger.error('api.auth_required', { platform, reason });
+    this.deps.logger.error("api.auth_required", { platform, reason });
 
-    await sendWebhookAlert(this.deps.alertWebhookUrl ?? '', {
+    await sendWebhookAlert(this.deps.alertWebhookUrl ?? "", {
       title: `Social Extractor (${platform}): AUTH_REQUIRED`,
       message: reason,
       runId,
-      severity: 'error',
+      severity: "error",
     });
 
-    res.json({ status: 'recorded', runId, platform });
+    res.json({ status: "recorded", runId, platform });
   };
 
   getManifest = async (_req: Request, res: Response): Promise<void> => {
@@ -171,9 +198,15 @@ export class PlatformController {
 
   listItems = async (_req: Request, res: Response): Promise<void> => {
     const { platform } = res.locals.params as { platform: Platform };
-    const { status, limit } = res.locals.query as { status?: ItemStatus; limit: number };
+    const { status, limit } = res.locals.query as {
+      status?: ItemStatus;
+      limit: number;
+    };
 
-    const items = await this.itemRepo.listByPlatform(platform, { status, limit });
+    const items = await this.itemRepo.listByPlatform(platform, {
+      status,
+      limit,
+    });
     res.json({ platform, items });
   };
 }

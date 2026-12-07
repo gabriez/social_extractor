@@ -1,3 +1,5 @@
+import axios from 'axios';
+
 export interface AlertPayload {
   title: string;
   message: string;
@@ -18,11 +20,11 @@ export async function sendWebhookAlert(
     text: `[${payload.severity.toUpperCase()}] ${payload.title} (run: ${payload.runId})\n${payload.message}`,
   };
 
-  const response = await fetch(webhookUrl, {
-    method: 'POST',
+  const response = await axios.post(webhookUrl, body, {
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
+    timeout: 10_000,
+    validateStatus: () => true,
   });
 
-  return response.ok;
+  return response.status >= 200 && response.status < 300;
 }
