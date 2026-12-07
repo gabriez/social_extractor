@@ -24,7 +24,7 @@ export interface ManifestItem {
   authorUsername: string;
   description: string;
   videoUrl: string;
-  tempFilename: string;
+  tempFilenames: string[];
   suggestedSlug: string;
   extractedAt: string;
 }

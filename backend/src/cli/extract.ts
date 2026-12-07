@@ -22,12 +22,17 @@ export function buildManifestItemsFromEntities(
   const result: ManifestItem[] = [];
 
   for (const entity of entities) {
-    if (!entity.tempFilename) {
+    const filenames = entity.tempFilenames ?? [];
+    if (filenames.length === 0) {
       continue;
     }
 
-    const { filePath } = resolveSafeTempPath(tempRootDir, entity.tempFilename);
-    if (!fs.existsSync(filePath)) {
+    const existingFilenames = filenames.filter((filename) => {
+      const { filePath } = resolveSafeTempPath(tempRootDir, filename);
+      return fs.existsSync(filePath);
+    });
+
+    if (existingFilenames.length === 0) {
       continue;
     }
 
@@ -37,7 +42,7 @@ export function buildManifestItemsFromEntities(
       authorUsername: entity.authorUsername,
       description: entity.description,
       videoUrl: entity.videoUrl,
-      tempFilename: entity.tempFilename,
+      tempFilenames: existingFilenames,
       suggestedSlug: toSlug(entity.description || entity.authorUsername, 48),
       extractedAt: entity.extractedAt.toISOString(),
     });
@@ -110,11 +115,11 @@ export async function runExtraction(platform: Platform): Promise<void> {
           tempRootDir: config.TEMP_DIR,
           item,
         });
-        await itemRepo.markDownloaded(item.platform, item.itemId, downloaded.tempFilename);
+        await itemRepo.markDownloaded(item.platform, item.itemId, downloaded.tempFilenames);
         itemsDownloaded += 1;
         logger.info('media.downloaded', {
           itemId: item.itemId,
-          tempFilename: downloaded.tempFilename,
+          tempFilenames: downloaded.tempFilenames,
           bytes: downloaded.bytes,
         });
       } catch (downloadError: unknown) {

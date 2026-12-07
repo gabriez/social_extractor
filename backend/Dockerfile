@@ -30,7 +30,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     ca-certificates \
     curl \
-  && pip3 install --no-cache-dir --break-system-packages yt-dlp \
+  && pip3 install --no-cache-dir --break-system-packages yt-dlp gallery-dl \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app/backend

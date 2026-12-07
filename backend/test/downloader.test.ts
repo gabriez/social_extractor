@@ -51,9 +51,9 @@ describe('Media downloader (yt-dlp primary + axios fallback)', () => {
     });
 
     assert.equal(result.method, 'yt-dlp');
-    assert.equal(result.tempFilename, 'TIKTOK-7348291042-clean-architecture.mp4');
-    assert.equal(fs.existsSync(result.filePath), true);
-    assert.equal(fs.existsSync(`${result.filePath}.part`), false);
+    assert.deepEqual(result.tempFilenames, ['TIKTOK-7348291042-clean-architecture.mp4']);
+    assert.equal(fs.existsSync(result.filePaths[0]), true);
+    assert.equal(fs.existsSync(`${result.filePaths[0]}.part`), false);
     assert.ok(capturedArgs.includes('https://www.tiktok.com/@dev_creator/video/7348291042'));
     assert.ok(capturedArgs.includes('Cookie:sessionid=abc'));
   });
@@ -73,7 +73,7 @@ describe('Media downloader (yt-dlp primary + axios fallback)', () => {
 
     assert.equal(result.method, 'axios');
     assert.equal(result.bytes, payload.byteLength);
-    assert.equal(fs.existsSync(result.filePath), true);
+    assert.equal(fs.existsSync(result.filePaths[0]), true);
   });
 
   it('falls back to axios when yt-dlp fails', async () => {
@@ -88,12 +88,12 @@ describe('Media downloader (yt-dlp primary + axios fallback)', () => {
     });
 
     assert.equal(result.method, 'axios');
-    assert.equal(fs.existsSync(result.filePath), true);
+    assert.equal(fs.existsSync(result.filePaths[0]), true);
   });
 
-  it('uses Instagram Referer and does not fall back to axios for instagram items', async () => {
+  it('uses Instagram Referer and falls back to gallery-dl (never axios) for instagram items', async () => {
     let axiosCalled = false;
-    let capturedArgs: string[] = [];
+    let capturedYtDlpArgs: string[] = [];
 
     const igItem: ExtractedItem = {
       platform: 'instagram',
@@ -112,7 +112,7 @@ describe('Media downloader (yt-dlp primary + axios fallback)', () => {
       item: igItem,
       cookieHeader: 'sessionid=ig_cookie',
       execFileFn: async (_file, args) => {
-        capturedArgs = args;
+        capturedYtDlpArgs = args;
         const outputIdx = args.indexOf('--output');
         fs.writeFileSync(args[outputIdx + 1], 'ig-video-bytes');
         return { stdout: '', stderr: '' };
@@ -124,25 +124,42 @@ describe('Media downloader (yt-dlp primary + axios fallback)', () => {
     });
 
     assert.equal(okResult.method, 'yt-dlp');
-    assert.equal(okResult.tempFilename, 'INSTAGRAM-REEL_999-ig-reel.mp4');
-    assert.ok(capturedArgs.includes('Referer:https://www.instagram.com/'));
+    assert.deepEqual(okResult.tempFilenames, ['INSTAGRAM-REEL_999-ig-reel.mp4']);
+    assert.ok(capturedYtDlpArgs.includes('Referer:https://www.instagram.com/'));
     assert.equal(axiosCalled, false);
 
-    await assert.rejects(
-      () =>
-        downloadMedia({
-          tempRootDir: tmpRoot,
-          item: igItem,
-          execFileFn: async () => {
-            throw new Error('yt-dlp failed for IG');
-          },
-          axiosGetFn: async () => {
-            axiosCalled = true;
-            return { status: 200, data: new ArrayBuffer(4) };
-          },
-        }),
-      /yt-dlp failed for IG/,
-    );
+    const carouselResult = await downloadMedia({
+      tempRootDir: tmpRoot,
+      item: {
+        ...igItem,
+        itemId: 'POST_CAR',
+        description: 'IG Carousel',
+        videoUrl: 'https://www.instagram.com/p/POST_CAR/',
+      },
+      cookieHeader: 'sessionid=ig_cookie',
+      execFileFn: async (file, args) => {
+        if (file === 'yt-dlp') {
+          throw new Error('No video formats found!');
+        }
+        const dirIdx = args.indexOf('--directory');
+        const stagingDir = args[dirIdx + 1];
+        fs.writeFileSync(path.join(stagingDir, '01.jpg'), 'img-1');
+        fs.writeFileSync(path.join(stagingDir, '02.png'), 'img-2');
+        return { stdout: '', stderr: '' };
+      },
+      axiosGetFn: async () => {
+        axiosCalled = true;
+        return { status: 200, data: new ArrayBuffer(4) };
+      },
+    });
+
+    assert.equal(carouselResult.method, 'gallery-dl');
+    assert.deepEqual(carouselResult.tempFilenames, [
+      'INSTAGRAM-POST_CAR-ig-carousel-1.jpg',
+      'INSTAGRAM-POST_CAR-ig-carousel-2.png',
+    ]);
+    assert.equal(fs.existsSync(carouselResult.filePaths[0]), true);
+    assert.equal(fs.existsSync(carouselResult.filePaths[1]), true);
     assert.equal(axiosCalled, false);
   });
 });

@@ -30,7 +30,7 @@ describe('Express v1 API (Supertest)', () => {
         fs.mkdirSync(dir, { recursive: true });
         const filePath = path.join(dir, filename);
         fs.writeFileSync(filePath, 'mock-mp4-bytes');
-        return { tempFilename: filename, filePath, bytes: 14 };
+        return { tempFilenames: [filename], filePaths: [filePath], bytes: 14 };
       },
     });
   });
@@ -79,7 +79,7 @@ describe('Express v1 API (Supertest)', () => {
     const manifestRes = await request(app).get('/api/v1/platforms/tiktok/manifest');
     assert.equal(manifestRes.status, 200);
     assert.equal(manifestRes.body.items.length, 1);
-    assert.equal(manifestRes.body.items[0].tempFilename, 'TIKTOK-888111-sample-video.mp4');
+    assert.deepEqual(manifestRes.body.items[0].tempFilenames, ['TIKTOK-888111-sample-video.mp4']);
 
     const runsRes = await request(app).get('/api/v1/platforms/tiktok/runs?limit=5');
     assert.equal(runsRes.status, 200);
@@ -140,7 +140,7 @@ describe('Express v1 API (Supertest)', () => {
     const manifestRes = await request(app).get('/api/v1/platforms/instagram/manifest');
     assert.equal(manifestRes.status, 200);
     assert.equal(manifestRes.body.items.length, 1);
-    assert.equal(manifestRes.body.items[0].tempFilename, 'INSTAGRAM-C9xYz123-sample-video.mp4');
+    assert.deepEqual(manifestRes.body.items[0].tempFilenames, ['INSTAGRAM-C9xYz123-sample-video.mp4']);
 
     const likedRes = await request(app)
       .post('/api/v1/platforms/instagram/ingest')

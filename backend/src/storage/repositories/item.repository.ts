@@ -44,7 +44,7 @@ export class ItemRepository {
       authorUsername: item.authorUsername,
       description: item.description,
       videoUrl: item.videoUrl,
-      tempFilename: null,
+      tempFilenames: null,
       status: "extracted",
       errorMessage: null,
       rawJson: item.rawJson,
@@ -59,13 +59,13 @@ export class ItemRepository {
   async markDownloaded(
     platform: Platform,
     itemId: string,
-    tempFilename: string,
+    tempFilenames: string[],
   ): Promise<MediaItemEntity> {
     const existing = await this.repo.findOneOrFail({
       where: { platform, itemId },
     });
 
-    existing.tempFilename = tempFilename;
+    existing.tempFilenames = tempFilenames;
     existing.status = "downloaded";
     existing.errorMessage = null;
     return this.repo.save(existing);
@@ -74,13 +74,22 @@ export class ItemRepository {
   async findByTempFilename(
     tempFilename: string,
   ): Promise<MediaItemEntity | null> {
-    return this.repo.findOne({ where: { tempFilename } });
+    const candidates = await this.repo
+      .createQueryBuilder("item")
+      .where("item.temp_filenames LIKE :pattern", {
+        pattern: `%"${tempFilename}"%`,
+      })
+      .getMany();
+    return (
+      candidates.find((item) => item.tempFilenames?.includes(tempFilename)) ??
+      null
+    );
   }
 
   async markProcessedByFilename(
     tempFilename: string,
   ): Promise<MediaItemEntity> {
-    const existing = await this.repo.findOne({ where: { tempFilename } });
+    const existing = await this.findByTempFilename(tempFilename);
     if (!existing) {
       throw new Error(
         `No media item found in SQLite for temp filename "${tempFilename}"`,
@@ -97,7 +106,7 @@ export class ItemRepository {
     tempFilename: string,
     reason: string,
   ): Promise<MediaItemEntity> {
-    const existing = await this.repo.findOne({ where: { tempFilename } });
+    const existing = await this.findByTempFilename(tempFilename);
     if (!existing) {
       throw new Error(
         `No media item found in SQLite for temp filename "${tempFilename}"`,

@@ -21,6 +21,7 @@ const envSchema = z.object({
   INGEST_HOST: z.string().trim().default('127.0.0.1'),
   INGEST_PORT: z.coerce.number().int().positive().default(3847),
   YT_DLP_PATH: z.string().trim().default('yt-dlp'),
+  GALLERY_DL_PATH: z.string().trim().default('gallery-dl'),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;
