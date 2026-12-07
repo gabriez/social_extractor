@@ -2,8 +2,11 @@ import { Storage } from '@plasmohq/storage';
 
 const INGEST_BASE = 'http://127.0.0.1:3847';
 const ALARM_NAME = 'tiktok-periodic-sync';
+const BATCH_SIZE = 6;
+const MAX_BATCHES_PER_SOURCE = 3;
 
 const storage = new Storage();
+const batchCounts: Record<'liked' | 'saved', number> = { liked: 0, saved: 0 };
 
 export interface IngestSyncSummary {
   status: string;
@@ -32,43 +35,68 @@ async function handleApiBatch(
   payload: { statusCode?: number; hasMore?: boolean; itemList?: Array<{ id?: string | number }> },
   tabId?: number,
 ): Promise<void> {
+  if (batchCounts[sourceType] >= MAX_BATCHES_PER_SOURCE) {
+    if (tabId !== undefined) {
+      await chrome.tabs.sendMessage(tabId, { type: 'STOP_TAB_SYNC' }).catch(() => {});
+    }
+    return;
+  }
+
   const itemList = Array.isArray(payload?.itemList) ? payload.itemList : [];
   if (itemList.length === 0) return;
 
-  const itemIds = itemList
-    .map((item) => (item.id !== undefined ? String(item.id).trim() : ''))
-    .filter(Boolean);
+  const cookieHeader = await getTikTokCookieHeader();
 
-  if (itemIds.length > 0) {
-    const check = await postJson<{ allKnown?: boolean }>('/api/tiktok/check-known', { itemIds });
-    if (check?.allKnown && tabId !== undefined) {
-      await chrome.tabs.sendMessage(tabId, { type: 'STOP_TAB_SYNC' }).catch(() => {});
+  for (let i = 0; i < itemList.length; i += BATCH_SIZE) {
+    if (batchCounts[sourceType] >= MAX_BATCHES_PER_SOURCE) {
+      break;
     }
+
+    const chunk = itemList.slice(i, i + BATCH_SIZE);
+    batchCounts[sourceType] += 1;
+
+    const itemIds = chunk
+      .map((item) => (item.id !== undefined ? String(item.id).trim() : ''))
+      .filter(Boolean);
+
+    if (itemIds.length > 0) {
+      const check = await postJson<{ allKnown?: boolean }>('/api/tiktok/check-known', { itemIds });
+      if (check?.allKnown) {
+        if (tabId !== undefined) {
+          await chrome.tabs.sendMessage(tabId, { type: 'STOP_TAB_SYNC' }).catch(() => {});
+        }
+        return;
+      }
+    }
+
+    const ingestResult = await postJson<IngestSyncSummary>('/api/tiktok/ingest', {
+      sourceType,
+      cookieHeader,
+      itemList: chunk,
+    });
+
+    await storage.set('lastSyncAt', new Date().toISOString());
+    await storage.set('lastSyncResult', ingestResult);
   }
 
-  const cookieHeader = await getTikTokCookieHeader();
-  const ingestResult = await postJson<IngestSyncSummary>('/api/tiktok/ingest', {
-    sourceType,
-    cookieHeader,
-    itemList,
-  });
-
-  await storage.set('lastSyncAt', new Date().toISOString());
-  await storage.set('lastSyncResult', ingestResult);
-
-  if (payload.hasMore === false && tabId !== undefined) {
+  if (
+    (batchCounts[sourceType] >= MAX_BATCHES_PER_SOURCE || payload.hasMore === false) &&
+    tabId !== undefined
+  ) {
     await chrome.tabs.sendMessage(tabId, { type: 'STOP_TAB_SYNC' }).catch(() => {});
   }
 }
 
 async function waitForTabLoad(tabId: number): Promise<void> {
-  await new Promise<void>((resolve) => setTimeout(resolve, 3500));
+  await new Promise<void>((resolve) => setTimeout(resolve, 6500));
   await chrome.tabs.sendMessage(tabId, { type: 'CHECK_AUTH' }).catch(() => null);
 }
 
 async function runFullSync(
   usernameOverride?: string,
 ): Promise<{ status: string; message: string }> {
+  batchCounts.liked = 0;
+  batchCounts.saved = 0;
   const storedUsername = (await storage.get<string>('tiktokUsername')) ?? '';
   const username = (usernameOverride ?? storedUsername).replace(/^@/, '').trim();
   if (!username) {
