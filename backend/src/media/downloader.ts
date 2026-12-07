@@ -113,9 +113,9 @@ export async function downloadMediaWithYtDlp(params: {
     `Referer:${referer}`,
   ];
 
-  if (params.cookieHeader) {
-    args.push('--add-header', `Cookie:${params.cookieHeader}`);
-  }
+  // if (params.cookieHeader) {
+  //   args.push('--add-header', `Cookie:${params.cookieHeader}`);
+  // }
 
   args.push(params.item.videoUrl);
 
