@@ -1,13 +1,31 @@
 {
   "name": "social_extracter",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Social media video extractor workspace (backend/ Express + TypeORM/SQLite and extension/ Plasmo MV3)",
+  "private": true,
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "pnpm --dir backend build && pnpm --dir extension build",
+    "build:backend": "pnpm --dir backend build",
+    "build:extension": "pnpm --dir extension build",
+    "dev:extension": "pnpm --dir extension dev",
+    "typecheck": "pnpm --dir backend typecheck && pnpm --dir extension typecheck",
+    "test": "pnpm --dir backend test",
+    "serve:ingest": "pnpm --dir backend serve:ingest",
+    "write-note": "pnpm --dir backend write-note",
+    "cleanup": "pnpm --dir backend cleanup",
+    "fail": "pnpm --dir backend fail",
+    "auth:bootstrap": "pnpm --dir backend auth:bootstrap",
+    "extract:tiktok": "pnpm --dir backend extract:tiktok"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "tiktok",
+    "extractor",
+    "express",
+    "typeorm",
+    "sqlite",
+    "plasmo",
+    "obsidian"
+  ],
   "license": "ISC",
   "packageManager": "pnpm@10.33.0"
 }
