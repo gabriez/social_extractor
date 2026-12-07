@@ -90,4 +90,59 @@ describe('Media downloader (yt-dlp primary + axios fallback)', () => {
     assert.equal(result.method, 'axios');
     assert.equal(fs.existsSync(result.filePath), true);
   });
+
+  it('uses Instagram Referer and does not fall back to axios for instagram items', async () => {
+    let axiosCalled = false;
+    let capturedArgs: string[] = [];
+
+    const igItem: ExtractedItem = {
+      platform: 'instagram',
+      sourceType: 'saved',
+      itemId: 'REEL_999',
+      authorUsername: 'unknown',
+      description: 'IG Reel',
+      videoUrl: 'https://www.instagram.com/reel/REEL_999/',
+      downloadUrl: '',
+      rawJson: '{}',
+      extractedAt: new Date(),
+    };
+
+    const okResult = await downloadMedia({
+      tempRootDir: tmpRoot,
+      item: igItem,
+      cookieHeader: 'sessionid=ig_cookie',
+      execFileFn: async (_file, args) => {
+        capturedArgs = args;
+        const outputIdx = args.indexOf('--output');
+        fs.writeFileSync(args[outputIdx + 1], 'ig-video-bytes');
+        return { stdout: '', stderr: '' };
+      },
+      axiosGetFn: async () => {
+        axiosCalled = true;
+        throw new Error('Should not be called');
+      },
+    });
+
+    assert.equal(okResult.method, 'yt-dlp');
+    assert.equal(okResult.tempFilename, 'INSTAGRAM-REEL_999-ig-reel.mp4');
+    assert.ok(capturedArgs.includes('Referer:https://www.instagram.com/'));
+    assert.equal(axiosCalled, false);
+
+    await assert.rejects(
+      () =>
+        downloadMedia({
+          tempRootDir: tmpRoot,
+          item: igItem,
+          execFileFn: async () => {
+            throw new Error('yt-dlp failed for IG');
+          },
+          axiosGetFn: async () => {
+            axiosCalled = true;
+            return { status: 200, data: new ArrayBuffer(4) };
+          },
+        }),
+      /yt-dlp failed for IG/,
+    );
+    assert.equal(axiosCalled, false);
+  });
 });

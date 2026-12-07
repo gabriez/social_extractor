@@ -13,6 +13,10 @@ import {
 } from "../../media/downloader.js";
 import { readManifest, writeManifestAtomic } from "../../media/manifest.js";
 import {
+  type InstagramRawSavedItem,
+  parseInstagramSavedResponse,
+} from "../../platforms/instagram/parser.js";
+import {
   parseTikTokResponse,
   type TikTokApiRawItem,
 } from "../../platforms/tiktok/parser.js";
@@ -59,13 +63,6 @@ export class PlatformController {
 
   ingest = async (_req: Request, res: Response): Promise<void> => {
     const { platform } = res.locals.params as { platform: Platform };
-    if (platform !== "tiktok") {
-      throw new HttpError(
-        501,
-        `Ingest for platform "${platform}" is not implemented yet`,
-      );
-    }
-
     const body = res.locals.body as {
       runId?: string;
       sourceType: SourceType;
@@ -73,22 +70,37 @@ export class PlatformController {
       itemList: Record<string, unknown>[];
     };
 
+    if (platform === "instagram" && body.sourceType !== "saved") {
+      throw new HttpError(
+        501,
+        'Only "saved" sourceType is supported for Instagram',
+      );
+    }
+
     const runId = body.runId ?? `${new Date().toISOString()}-${platform}-ext`;
     await this.runRepo.startRun(runId, platform);
 
-    const parsed = parseTikTokResponse(
-      {
-        statusCode: 0,
-        hasMore: true,
-        itemList: body.itemList as TikTokApiRawItem[],
-      },
-      body.sourceType,
-    );
+    const parsedItems: ExtractedItem[] =
+      platform === "tiktok"
+        ? parseTikTokResponse(
+            {
+              statusCode: 0,
+              hasMore: true,
+              itemList: body.itemList as TikTokApiRawItem[],
+            },
+            body.sourceType,
+          ).items
+        : parseInstagramSavedResponse(
+            {
+              itemList: body.itemList as InstagramRawSavedItem[],
+            },
+            body.sourceType,
+          ).items;
 
     let itemsFound = 0;
     let itemsDownloaded = 0;
 
-    for (const item of parsed.items) {
+    for (const item of parsedItems) {
       const { created } = await this.itemRepo.upsertExtractedItem(item);
       if (!created) continue;
 

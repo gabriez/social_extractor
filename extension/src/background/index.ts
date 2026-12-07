@@ -1,23 +1,46 @@
 import { Storage } from '@plasmohq/storage';
 
 const INGEST_BASE = 'http://127.0.0.1:3847';
-const ALARM_NAME = 'tiktok-periodic-sync';
+const ALARM_NAME = 'social-extractor-periodic-sync';
 const BATCH_SIZE = 6;
 const MAX_BATCHES_PER_SOURCE = 3;
 
+type Platform = 'tiktok' | 'instagram';
+type SourceType = 'liked' | 'saved';
+
 const storage = new Storage();
-const batchCounts: Record<'liked' | 'saved', number> = { liked: 0, saved: 0 };
+const batchCounts: Record<string, number> = {};
+const runHeadItemId: Record<string, string | null> = {};
 
 export interface IngestSyncSummary {
   status: string;
+  platform?: Platform;
   pendingCount?: number;
   itemsFound?: number;
   itemsDownloaded?: number;
   message?: string;
 }
 
-async function getTikTokCookieHeader(): Promise<string> {
-  const cookies = await chrome.cookies.getAll({ domain: '.tiktok.com' });
+function sourceKey(platform: Platform, sourceType: SourceType): string {
+  return `${platform}:${sourceType}`;
+}
+
+function latestItemCacheKey(platform: Platform, sourceType: SourceType): string {
+  return `latestItemId:${platform}:${sourceType}`;
+}
+
+function extractItemId(item: { id?: string | number; itemId?: string }): string {
+  if (typeof item.itemId === 'string' && item.itemId.trim()) {
+    return item.itemId.trim();
+  }
+  if (item.id !== undefined) {
+    return String(item.id).trim();
+  }
+  return '';
+}
+
+async function getCookieHeaderForDomain(domain: string): Promise<string> {
+  const cookies = await chrome.cookies.getAll({ domain });
   return cookies.map((c) => `${c.name}=${c.value}`).join('; ');
 }
 
@@ -30,63 +53,124 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
   return (await res.json()) as T;
 }
 
-async function handleApiBatch(
-  sourceType: 'liked' | 'saved',
-  payload: { statusCode?: number; hasMore?: boolean; itemList?: Array<{ id?: string | number }> },
-  tabId?: number,
-): Promise<void> {
-  if (batchCounts[sourceType] >= MAX_BATCHES_PER_SOURCE) {
-    if (tabId !== undefined) {
-      await chrome.tabs.sendMessage(tabId, { type: 'STOP_TAB_SYNC' }).catch(() => {});
-    }
-    return;
+async function stopTabSync(tabId?: number): Promise<void> {
+  if (tabId !== undefined) {
+    await chrome.tabs.sendMessage(tabId, { type: 'STOP_TAB_SYNC' }).catch(() => {});
+  }
+}
+
+async function processPlatformBatch(params: {
+  platform: Platform;
+  sourceType: SourceType;
+  itemList: Array<{ id?: string | number; itemId?: string }>;
+  hasMore?: boolean;
+  tabId?: number;
+}): Promise<{ stop: boolean }> {
+  const { platform, sourceType, hasMore, tabId } = params;
+  const key = sourceKey(platform, sourceType);
+  const currentCount = batchCounts[key] ?? 0;
+
+  if (currentCount >= MAX_BATCHES_PER_SOURCE) {
+    await stopTabSync(tabId);
+    return { stop: true };
   }
 
-  const itemList = Array.isArray(payload?.itemList) ? payload.itemList : [];
-  if (itemList.length === 0) return;
+  const rawList = Array.isArray(params.itemList) ? params.itemList : [];
+  if (rawList.length === 0) {
+    return { stop: false };
+  }
+  const firstId = extractItemId(rawList[0]);
+  if (!runHeadItemId[key] && firstId) {
+    runHeadItemId[key] = firstId;
+  }
 
-  const cookieHeader = await getTikTokCookieHeader();
+  const cachedLatestId = (await storage.get<string>(latestItemCacheKey(platform, sourceType)))?.trim();
+  let hitCachedLatest = false;
+  let itemsToProcess = rawList;
 
-  for (let i = 0; i < itemList.length; i += BATCH_SIZE) {
-    if (batchCounts[sourceType] >= MAX_BATCHES_PER_SOURCE) {
+    console.log(`Cached latest item ID for ${key}: ${cachedLatestId}`);
+  if (cachedLatestId) {
+    const cachedIndex = rawList.findIndex((item) => extractItemId(item) === cachedLatestId);
+    if (cachedIndex !== -1) {
+      hitCachedLatest = true;
+      itemsToProcess = rawList.slice(0, cachedIndex);
+    }
+  }
+
+  if (itemsToProcess.length === 0) {
+    if (runHeadItemId[key]) {
+      await storage.set(latestItemCacheKey(platform, sourceType), runHeadItemId[key]);
+    }
+    await stopTabSync(tabId);
+    return { stop: true };
+  }
+
+  const domain = platform === 'instagram' ? '.instagram.com' : '.tiktok.com';
+  const cookieHeader = await getCookieHeaderForDomain(domain);
+
+  for (let i = 0; i < itemsToProcess.length; i += BATCH_SIZE) {
+    if ((batchCounts[key] ?? 0) >= MAX_BATCHES_PER_SOURCE) {
       break;
     }
 
-    const chunk = itemList.slice(i, i + BATCH_SIZE);
-    batchCounts[sourceType] += 1;
+    const chunk = itemsToProcess.slice(i, i + BATCH_SIZE);
+    batchCounts[key] = (batchCounts[key] ?? 0) + 1;
 
-    const itemIds = chunk
-      .map((item) => (item.id !== undefined ? String(item.id).trim() : ''))
-      .filter(Boolean);
+    const itemIds = chunk.map(extractItemId).filter(Boolean);
 
     if (itemIds.length > 0) {
-      const check = await postJson<{ allKnown?: boolean }>('/api/v1/platforms/tiktok/check-known', {
-        itemIds,
-      });
+      const check = await postJson<{ allKnown?: boolean }>(
+        `/api/v1/platforms/${platform}/check-known`,
+        { itemIds },
+      );
       if (check?.allKnown) {
-        if (tabId !== undefined) {
-          await chrome.tabs.sendMessage(tabId, { type: 'STOP_TAB_SYNC' }).catch(() => {});
+        if (runHeadItemId[key]) {
+          await storage.set(latestItemCacheKey(platform, sourceType), runHeadItemId[key]);
         }
-        return;
+        await stopTabSync(tabId);
+        return { stop: true };
       }
     }
 
-    const ingestResult = await postJson<IngestSyncSummary>('/api/v1/platforms/tiktok/ingest', {
-      sourceType,
-      cookieHeader,
-      itemList: chunk,
-    });
+    const ingestResult = await postJson<IngestSyncSummary>(
+      `/api/v1/platforms/${platform}/ingest`,
+      {
+        sourceType,
+        cookieHeader,
+        itemList: chunk,
+      },
+    );
+
+    if (runHeadItemId[key]) {
+      await storage.set(latestItemCacheKey(platform, sourceType), runHeadItemId[key]);
+    }
 
     await storage.set('lastSyncAt', new Date().toISOString());
     await storage.set('lastSyncResult', ingestResult);
   }
 
-  if (
-    (batchCounts[sourceType] >= MAX_BATCHES_PER_SOURCE || payload.hasMore === false) &&
-    tabId !== undefined
-  ) {
-    await chrome.tabs.sendMessage(tabId, { type: 'STOP_TAB_SYNC' }).catch(() => {});
+  const shouldStop =
+    hitCachedLatest ||
+    (batchCounts[key] ?? 0) >= MAX_BATCHES_PER_SOURCE ||
+    hasMore === false;
+
+  if (shouldStop) {
+    await stopTabSync(tabId);
+    return { stop: true };
   }
+
+  return { stop: false };
+}
+
+async function openOrReuseTab(urlPattern: string, targetUrl: string): Promise<number | null> {
+  const existingTabs = await chrome.tabs.query({ url: urlPattern });
+  if (existingTabs[0]?.id !== undefined) {
+    await chrome.tabs.update(existingTabs[0].id, { url: targetUrl });
+    return existingTabs[0].id;
+  }
+
+  const created = await chrome.tabs.create({ url: targetUrl, active: false });
+  return created.id ?? null;
 }
 
 async function waitForTabLoad(tabId: number): Promise<void> {
@@ -94,11 +178,14 @@ async function waitForTabLoad(tabId: number): Promise<void> {
   await chrome.tabs.sendMessage(tabId, { type: 'CHECK_AUTH' }).catch(() => null);
 }
 
-async function runFullSync(
+async function runTikTokSync(
   usernameOverride?: string,
 ): Promise<{ status: string; message: string }> {
-  batchCounts.liked = 0;
-  batchCounts.saved = 0;
+  batchCounts[sourceKey('tiktok', 'liked')] = 0;
+  batchCounts[sourceKey('tiktok', 'saved')] = 0;
+  runHeadItemId[sourceKey('tiktok', 'liked')] = null;
+  runHeadItemId[sourceKey('tiktok', 'saved')] = null;
+
   const storedUsername = (await storage.get<string>('tiktokUsername')) ?? '';
   const username = (usernameOverride ?? storedUsername).replace(/^@/, '').trim();
   if (!username) {
@@ -106,18 +193,9 @@ async function runFullSync(
   }
 
   const profileUrl = `https://www.tiktok.com/@${username}`;
-  const existingTabs = await chrome.tabs.query({ url: 'https://www.tiktok.com/*' });
-  let tabId: number;
-
-  if (existingTabs[0]?.id !== undefined) {
-    tabId = existingTabs[0].id;
-    await chrome.tabs.update(tabId, { url: profileUrl });
-  } else {
-    const created = await chrome.tabs.create({ url: profileUrl, active: false });
-    if (created.id === undefined) {
-      return { status: 'error', message: 'Could not open TikTok tab.' };
-    }
-    tabId = created.id;
+  const tabId = await openOrReuseTab('https://www.tiktok.com/*', profileUrl);
+  if (tabId === null) {
+    return { status: 'error', message: 'Could not open TikTok tab.' };
   }
 
   await waitForTabLoad(tabId);
@@ -143,19 +221,90 @@ async function runFullSync(
     maxScrolls: 15,
   });
 
-  return { status: 'ok', message: 'Sync completed.' };
+  return { status: 'ok', message: 'TikTok sync completed.' };
+}
+
+async function runInstagramSavedSync(
+  usernameOverride?: string,
+): Promise<{ status: string; message: string }> {
+  batchCounts[sourceKey('instagram', 'saved')] = 0;
+  runHeadItemId[sourceKey('instagram', 'saved')] = null;
+
+  const storedUsername = (await storage.get<string>('instagramUsername')) ?? '';
+  const username = (usernameOverride ?? storedUsername).replace(/^@/, '').trim();
+  if (!username) {
+    return { status: 'error', message: 'Set your Instagram username first.' };
+  }
+
+  const savedUrl = `https://www.instagram.com/${username}/saved/all-posts/`;
+  const tabId = await openOrReuseTab('https://www.instagram.com/*', savedUrl);
+  if (tabId === null) {
+    return { status: 'error', message: 'Could not open Instagram tab.' };
+  }
+
+  await waitForTabLoad(tabId);
+  const authCheck = (await chrome.tabs
+    .sendMessage(tabId, { type: 'CHECK_AUTH' })
+    .catch(() => null)) as { loggedIn?: boolean } | null;
+
+  if (authCheck && authCheck.loggedIn === false) {
+    await postJson('/api/v1/platforms/instagram/auth-required', {
+      reason: 'Instagram session is logged out in Chrome.',
+    }).catch(() => {});
+    return { status: 'auth_required', message: 'Please log into Instagram in Chrome first.' };
+  }
+
+  await chrome.tabs.sendMessage(tabId, {
+    type: 'SCRAPE_INSTAGRAM_SAVED',
+    maxScrolls: 15,
+  });
+
+  return { status: 'ok', message: 'Instagram saved sync completed.' };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'TIKTOK_API_BATCH') {
-    handleApiBatch(message.sourceType, message.payload, sender.tab?.id).catch((err) => {
+    processPlatformBatch({
+      platform: 'tiktok',
+      sourceType: message.sourceType,
+      itemList: message.payload?.itemList ?? [],
+      hasMore: message.payload?.hasMore,
+      tabId: sender.tab?.id,
+    }).catch((err) => {
       console.error('Failed to process TikTok batch:', err);
     });
     return;
   }
 
+  if (message?.type === 'INSTAGRAM_SAVED_BATCH') {
+    processPlatformBatch({
+      platform: 'instagram',
+      sourceType: 'saved',
+      itemList: message.itemList ?? [],
+      tabId: sender.tab?.id,
+    })
+      .then((res) => sendResponse(res))
+      .catch((err) => {
+        console.error('Failed to process Instagram batch:', err);
+        sendResponse({ stop: false });
+      });
+    return true;
+  }
+
   if (message?.type === 'SYNC_NOW') {
-    runFullSync(message.username)
+    runTikTokSync(message.username)
+      .then((res) => sendResponse(res))
+      .catch((err: unknown) =>
+        sendResponse({
+          status: 'error',
+          message: err instanceof Error ? err.message : String(err),
+        }),
+      );
+    return true;
+  }
+
+  if (message?.type === 'SYNC_INSTAGRAM_SAVED') {
+    runInstagramSavedSync(message.username)
       .then((res) => sendResponse(res))
       .catch((err: unknown) =>
         sendResponse({
@@ -182,6 +331,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM_NAME) {
-    runFullSync().catch((err) => console.error('Scheduled sync failed:', err));
+    (async () => {
+      const tiktokUser = (await storage.get<string>('tiktokUsername')) ?? '';
+      if (tiktokUser.trim()) {
+        await runTikTokSync().catch((err) => console.error('Scheduled TikTok sync failed:', err));
+      }
+      const igUser = (await storage.get<string>('instagramUsername')) ?? '';
+      if (igUser.trim()) {
+        await runInstagramSavedSync().catch((err) =>
+          console.error('Scheduled Instagram sync failed:', err),
+        );
+      }
+    })();
   }
 });
