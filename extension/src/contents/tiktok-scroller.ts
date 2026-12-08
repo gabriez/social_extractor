@@ -1,8 +1,8 @@
-import type { PlasmoCSConfig } from 'plasmo';
+import type { PlasmoCSConfig } from "plasmo";
 
 export const config: PlasmoCSConfig = {
-  matches: ['https://www.tiktok.com/*'],
-  run_at: 'document_idle',
+  matches: ["https://www.tiktok.com/*"],
+  run_at: "document_idle",
 };
 
 let stopRequested = false;
@@ -31,7 +31,7 @@ function clickTabByText(patterns: RegExp[]): boolean {
     document.querySelectorAll<HTMLElement>('p, span, div[role="tab"]'),
   );
   for (const el of candidates) {
-    const text = (el.textContent ?? '').trim();
+    const text = (el.textContent ?? "").trim();
     if (patterns.some((re) => re.test(text)) && el.offsetParent !== null) {
       el.click();
       return true;
@@ -40,12 +40,15 @@ function clickTabByText(patterns: RegExp[]): boolean {
   return false;
 }
 
-window.addEventListener('message', (event: MessageEvent) => {
+window.addEventListener("message", (event: MessageEvent) => {
   if (event.source !== window || !event.data) return;
-  if (event.data.source === 'social-extractor-page' && event.data.type === 'TIKTOK_API_BATCH') {
+  if (
+    event.data.source === "social-extractor-page" &&
+    event.data.type === "TIKTOK_API_BATCH"
+  ) {
     chrome.runtime
       .sendMessage({
-        type: 'TIKTOK_API_BATCH',
+        type: "TIKTOK_API_BATCH",
         sourceType: event.data.sourceType,
         payload: event.data.payload,
       })
@@ -54,52 +57,70 @@ window.addEventListener('message', (event: MessageEvent) => {
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message?.type === 'STOP_TAB_SYNC') {
+  if (message?.type === "STOP_TAB_SYNC") {
     stopRequested = true;
     sendResponse({ ok: true });
     return;
   }
 
-  if (message?.type === 'CHECK_AUTH') {
+  if (message?.type === "CHECK_AUTH") {
     sendResponse({ loggedIn: !isLoggedOut() });
     return;
   }
 
-  if (message?.type === 'ANTI_BOT_CHECK') {
-    sleep(8000)
-    const isBotCheck = Boolean(document.getElementById('captcha-verify-container-main-page'));
+  if (message?.type === "ANTI_BOT_CHECK") {
+    (async () => {
+      sleep(6000);
+      const isBotCheck = Boolean(
+        document.getElementById("captcha-verify-container-main-page"),
+      );
 
-    if (isBotCheck) {
-      document.getElementById('captcha_close_button')?.click();
+      if (isBotCheck) {
+        document.getElementById("captcha_close_button")?.click();
+
+        const isBotCheckTwice = Boolean(
+          document.getElementById("captcha-verify-container-main-page"),
+        );
+
+        if (isBotCheckTwice) {
+          sendResponse({ closedAntiBot: false });
+          return;
+        }
+
+        sendResponse({ closedAntiBot: true });
+        return;
+      }
 
       sendResponse({ closedAntiBot: true });
       return;
-    }
-    sendResponse({ closedAntiBot: false });
-    return;
+    })();
   }
 
-  if (message?.type === 'SCROLL_TAB') {
+  if (message?.type === "SCROLL_TAB") {
     stopRequested = false;
-    const sourceType = message.sourceType as 'liked' | 'saved';
+    const sourceType = message.sourceType as "liked" | "saved";
     const maxScrolls = Number(message.maxScrolls ?? 20);
 
     (async () => {
       if (isLoggedOut()) {
-        sendResponse({ status: 'auth_required' });
+        sendResponse({ status: "auth_required" });
         return;
       }
-      sleep(6000)
+      sleep(6000);
 
       const clicked =
-        sourceType === 'liked'
-          ? clickFirstVisible(['[data-e2e="liked-tab"]', 'p[data-e2e="liked-tab"]']) ||
-            clickTabByText([/^(Liked|Me gusta)$/i])
-          : clickFirstVisible(['[data-e2e="favorites-tab"]', 'p[data-e2e="favorites-tab"]']) ||
-            clickTabByText([/^(Favorites|Favoritos)$/i]);
+        sourceType === "liked"
+          ? clickFirstVisible([
+              '[data-e2e="liked-tab"]',
+              'p[data-e2e="liked-tab"]',
+            ]) || clickTabByText([/^(Liked|Me gusta)$/i])
+          : clickFirstVisible([
+              '[data-e2e="favorites-tab"]',
+              'p[data-e2e="favorites-tab"]',
+            ]) || clickTabByText([/^(Favorites|Favoritos)$/i]);
 
       if (!clicked) {
-        sendResponse({ status: 'tab_not_found' });
+        sendResponse({ status: "tab_not_found" });
         return;
       }
 
@@ -110,7 +131,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         await sleep(2000);
       }
 
-      sendResponse({ status: 'done', stoppedEarly: stopRequested });
+      sendResponse({ status: "done", stoppedEarly: stopRequested });
     })();
 
     return true;
