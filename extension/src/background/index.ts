@@ -223,12 +223,12 @@ async function runTikTokSync(
   await chrome.tabs.sendMessage(tabId, {
     type: 'SCROLL_TAB',
     sourceType: 'liked',
-    maxScrolls: 15,
+    maxScrolls: 3,
   });
   await chrome.tabs.sendMessage(tabId, {
     type: 'SCROLL_TAB',
     sourceType: 'saved',
-    maxScrolls: 15,
+    maxScrolls: 3,
   });
 
   return { status: 'ok', message: 'TikTok sync completed.' };

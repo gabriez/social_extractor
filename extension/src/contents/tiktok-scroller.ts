@@ -100,7 +100,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "SCROLL_TAB") {
     stopRequested = false;
     const sourceType = message.sourceType as "liked" | "saved";
-    const maxScrolls = Number(message.maxScrolls ?? 20);
+    const maxScrolls = Number(message.maxScrolls ?? 10);
 
     (async () => {
       if (isLoggedOut()) {
