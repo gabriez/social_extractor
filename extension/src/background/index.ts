@@ -214,6 +214,8 @@ async function runTikTokSync(
     .sendMessage(tabId, { type: 'ANTI_BOT_CHECK' })
     .catch(() => null)) as { closedAntiBot?: boolean } | null;
 
+  console.log('TikTok anti-bot check result:', antiBot);
+
   if (!antiBot?.closedAntiBot) {
     return { status: 'error', message: 'TikTok anti-bot could not was closed. Please try again.' };
   }

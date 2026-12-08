@@ -66,7 +66,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message?.type === 'ANTI_BOT_CHECK') {
-    sleep(6000)
+    sleep(8000)
     const isBotCheck = Boolean(document.getElementById('captcha-verify-container-main-page'));
 
     if (isBotCheck) {
