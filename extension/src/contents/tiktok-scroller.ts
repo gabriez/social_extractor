@@ -72,10 +72,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (isBotCheck) {
       document.getElementById('captcha_close_button')?.click();
 
-      sendResponse({ closedAntiBot: false });
+      sendResponse({ closedAntiBot: true });
       return;
     }
-    sendResponse({ closedAntiBot: true });
+    sendResponse({ closedAntiBot: false });
     return;
   }
 
