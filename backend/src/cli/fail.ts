@@ -51,7 +51,7 @@ async function main(): Promise<void> {
       : 'Unreadable or corrupted media';
 
   if (!filename) {
-    throw new Error('Usage: pnpm fail -- <SOCIALMEDIA>-<id>-<title>.<ext> --reason "<reason>"');
+    throw new Error('Usage: pnpm fail <SOCIALMEDIA>-<id>-<title>.<ext> --reason "<reason>"');
   }
 
   const config = loadConfig();

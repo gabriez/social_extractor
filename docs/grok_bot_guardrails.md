@@ -29,8 +29,8 @@ Antes de iniciar el flujo (o ante cualquier fallo de autenticación/permisos), *
   - `GET http://127.0.0.1:3847/api/v1/platforms/<red_social>/runs?limit=1` (verificar si la última corrida quedó en `auth_required`)
   - `GET http://127.0.0.1:3847/api/v1/platforms/<red_social>/manifest`
 - **Script de escritura inmutable de notas:** `pnpm write-note` (lee JSON por `stdin` o `--input <archivo.json>`, creación exclusiva `wx`, valida taxonomía y tags)
-- **Script de limpieza/cierre:** `pnpm cleanup -- <SOCIALMEDIA>-<id>-<title>.<ext>`
-- **Script de fallo controlado:** `pnpm fail -- <SOCIALMEDIA>-<id>-<title>.<ext> --reason "<motivo>"`
+- **Script de limpieza/cierre:** `pnpm cleanup <SOCIALMEDIA>-<id>-<title>.<ext>`
+- **Script de fallo controlado:** `pnpm fail <SOCIALMEDIA>-<id>-<title>.<ext> --reason "<motivo>"`
 - **Carpeta temporal de videos:** `./temp/<red_social>/`
 - **Manifiesto temporal de metadatos:** `./temp/<red_social>/manifest.json`
 - **Bóveda de Obsidian / Repositorio Git:** `<RUTA_REPO_GIT>` (variable `OBSIDIAN_VAULT_DIR`, sincronizada con la carpeta `Obsidian-MEGA-Sync` de MegaSync y el repositorio de GitHub asignado)

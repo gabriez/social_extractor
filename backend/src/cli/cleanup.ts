@@ -50,7 +50,7 @@ export async function cleanupTempItem(params: {
 async function main(): Promise<void> {
   const filename = process.argv[2];
   if (!filename) {
-    throw new Error('Usage: pnpm cleanup -- <SOCIALMEDIA>-<id>-<title>.<ext>');
+    throw new Error('Usage: pnpm cleanup <SOCIALMEDIA>-<id>-<title>.<ext>');
   }
 
   const config = loadConfig();
