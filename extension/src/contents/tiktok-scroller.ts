@@ -77,6 +77,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
       if (isBotCheck) {
         document.getElementById("captcha_close_button")?.click();
+        sleep(1200);
 
         const isBotCheckTwice = Boolean(
           document.getElementById("captcha-verify-container-main-page"),
