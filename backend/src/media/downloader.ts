@@ -1,19 +1,34 @@
 import axios from 'axios';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { APIRequestContext } from 'playwright';
 import type { ExtractedItem } from '../domain/types.js';
-import { buildTempFilename, resolveSafeTempPath } from '../shared/guardrails.js';
+import {
+  buildTempFilename,
+  resolveSafeTempPath,
+  type TempMediaExtension,
+} from '../shared/guardrails.js';
 
 const execFileAsync = promisify(execFile);
 
+const ALLOWED_EXTENSIONS = new Set<string>([
+  'mp4',
+  'webm',
+  'mov',
+  'jpg',
+  'jpeg',
+  'png',
+  'webp',
+]);
+
 export interface DownloadResult {
-  tempFilename: string;
-  filePath: string;
+  tempFilenames: string[];
+  filePaths: string[];
   bytes: number;
-  method?: 'yt-dlp' | 'axios' | 'playwright';
+  method?: 'yt-dlp' | 'gallery-dl' | 'axios' | 'playwright';
 }
 
 export type ExecFileFn = (
@@ -30,6 +45,40 @@ export type AxiosGetFn = (
     headers: Record<string, string>;
   },
 ) => Promise<{ status: number; data: ArrayBuffer }>;
+
+function writeNetscapeCookieFile(cookieHeader: string, domain: string): string {
+  const lines = ['# Netscape HTTP Cookie File'];
+  for (const part of cookieHeader.split(';')) {
+    const trimmed = part.trim();
+    const eqIndex = trimmed.indexOf('=');
+    if (eqIndex <= 0) continue;
+    const name = trimmed.slice(0, eqIndex).trim();
+    const value = trimmed.slice(eqIndex + 1).trim();
+    if (!name) continue;
+    lines.push(`${domain}\tTRUE\t/\tTRUE\t0\t${name}\t${value}`);
+  }
+
+  const cookieFile = path.join(
+    os.tmpdir(),
+    `gdl-cookies-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`,
+  );
+  fs.writeFileSync(cookieFile, `${lines.join('\n')}\n`, 'utf8');
+  return cookieFile;
+}
+
+function collectFilesRecursive(dir: string): string[] {
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectFilesRecursive(full));
+    } else if (entry.isFile()) {
+      files.push(full);
+    }
+  }
+  return files.sort();
+}
 
 export async function downloadMediaItem(params: {
   request: APIRequestContext;
@@ -64,8 +113,8 @@ export async function downloadMediaItem(params: {
   fs.renameSync(partPath, filePath);
 
   return {
-    tempFilename,
-    filePath: path.resolve(filePath),
+    tempFilenames: [tempFilename],
+    filePaths: [path.resolve(filePath)],
     bytes: buffer.byteLength,
     method: 'playwright',
   };
@@ -113,9 +162,9 @@ export async function downloadMediaWithYtDlp(params: {
     `Referer:${referer}`,
   ];
 
-  // if (params.cookieHeader) {
-  //   args.push('--add-header', `Cookie:${params.cookieHeader}`);
-  // }
+  if (params.cookieHeader) {
+    args.push('--add-header', `Cookie:${params.cookieHeader}`);
+  }
 
   args.push(params.item.videoUrl);
 
@@ -140,8 +189,8 @@ export async function downloadMediaWithYtDlp(params: {
       fs.renameSync(producedPath, filePath);
     }
     return {
-      tempFilename,
-      filePath: path.resolve(filePath),
+      tempFilenames: [tempFilename],
+      filePaths: [path.resolve(filePath)],
       bytes: stat.size,
       method: 'yt-dlp',
     };
@@ -153,6 +202,86 @@ export async function downloadMediaWithYtDlp(params: {
       fs.rmSync(partPath, { force: true });
     }
     throw err;
+  }
+}
+
+export async function downloadMediaWithGalleryDl(params: {
+  tempRootDir: string;
+  item: ExtractedItem;
+  cookieHeader?: string;
+  galleryDlPath?: string;
+  execFileFn?: ExecFileFn;
+}): Promise<DownloadResult> {
+  const binary = params.galleryDlPath || process.env.GALLERY_DL_PATH || 'gallery-dl';
+  const runner: ExecFileFn =
+    params.execFileFn ??
+    ((file, args, options) => execFileAsync(file, args, options));
+
+  const stagingDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-stage-'));
+  let cookieFile: string | null = null;
+
+  try {
+    const args = ['--no-mtime', '--directory', stagingDir];
+    if (params.cookieHeader) {
+      const domain =
+        params.item.platform === 'instagram' ? '.instagram.com' : '.tiktok.com';
+      cookieFile = writeNetscapeCookieFile(params.cookieHeader, domain);
+      args.push('--cookies', cookieFile);
+    }
+    args.push(params.item.videoUrl);
+
+    await runner(binary, args, { timeout: 60_000 });
+
+    const downloadedFiles = collectFilesRecursive(stagingDir).filter((file) => {
+      const ext = path.extname(file).slice(1).toLowerCase();
+      return ALLOWED_EXTENSIONS.has(ext) && fs.statSync(file).size > 0;
+    });
+
+    if (downloadedFiles.length === 0) {
+      throw new Error(
+        `gallery-dl completed without producing any supported media for ${params.item.itemId}`,
+      );
+    }
+
+    const tempFilenames: string[] = [];
+    const filePaths: string[] = [];
+    let totalBytes = 0;
+
+    for (let i = 0; i < downloadedFiles.length; i += 1) {
+      const srcFile = downloadedFiles[i];
+      const ext = path.extname(srcFile).slice(1).toLowerCase() as TempMediaExtension;
+      const carouselIndex = downloadedFiles.length > 1 ? i + 1 : undefined;
+      const tempFilename = buildTempFilename(
+        params.item.platform,
+        params.item.itemId,
+        params.item.description || params.item.authorUsername,
+        ext,
+        carouselIndex,
+      );
+
+      const { platformDir, filePath } = resolveSafeTempPath(params.tempRootDir, tempFilename);
+      fs.mkdirSync(platformDir, { recursive: true });
+
+      const partPath = `${filePath}.part`;
+      fs.copyFileSync(srcFile, partPath);
+      fs.renameSync(partPath, filePath);
+
+      totalBytes += fs.statSync(filePath).size;
+      tempFilenames.push(tempFilename);
+      filePaths.push(path.resolve(filePath));
+    }
+
+    return {
+      tempFilenames,
+      filePaths,
+      bytes: totalBytes,
+      method: 'gallery-dl',
+    };
+  } finally {
+    fs.rmSync(stagingDir, { recursive: true, force: true });
+    if (cookieFile && fs.existsSync(cookieFile)) {
+      fs.rmSync(cookieFile, { force: true });
+    }
   }
 }
 
@@ -202,8 +331,8 @@ export async function downloadMediaWithAxios(params: {
   fs.renameSync(partPath, filePath);
 
   return {
-    tempFilename,
-    filePath: path.resolve(filePath),
+    tempFilenames: [tempFilename],
+    filePaths: [path.resolve(filePath)],
     bytes: buffer.byteLength,
     method: 'axios',
   };
@@ -214,6 +343,7 @@ export async function downloadMedia(params: {
   item: ExtractedItem;
   cookieHeader?: string;
   ytDlpPath?: string;
+  galleryDlPath?: string;
   execFileFn?: ExecFileFn;
   axiosGetFn?: AxiosGetFn;
 }): Promise<DownloadResult> {
@@ -226,7 +356,16 @@ export async function downloadMedia(params: {
       execFileFn: params.execFileFn,
     });
   } catch (err) {
-    if (params.item.platform === 'instagram' || !params.item.downloadUrl) {
+    if (params.item.platform === 'instagram') {
+      return downloadMediaWithGalleryDl({
+        tempRootDir: params.tempRootDir,
+        item: params.item,
+        cookieHeader: params.cookieHeader,
+        galleryDlPath: params.galleryDlPath,
+        execFileFn: params.execFileFn,
+      });
+    }
+    if (!params.item.downloadUrl) {
       throw err;
     }
     return downloadMediaWithAxios({

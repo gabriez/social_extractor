@@ -53,8 +53,8 @@ describe('TypeORM SQLite storage layer', () => {
     await items.upsertExtractedItem(makeSampleItem('2001'));
     await items.upsertExtractedItem(makeSampleItem('2002'));
 
-    await items.markDownloaded('tiktok', '2001', 'TIKTOK-2001-first-video.mp4');
-    await items.markDownloaded('tiktok', '2002', 'TIKTOK-2002-corrupt-video.mp4');
+    await items.markDownloaded('tiktok', '2001', ['TIKTOK-2001-first-video.mp4']);
+    await items.markDownloaded('tiktok', '2002', ['TIKTOK-2002-corrupt-video.mp4']);
 
     const pending = await items.getPendingDownloaded('tiktok');
     assert.equal(pending.length, 2);

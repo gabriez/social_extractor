@@ -114,13 +114,13 @@ export class PlatformController {
         await this.itemRepo.markDownloaded(
           platform,
           item.itemId,
-          downloaded.tempFilename,
+          downloaded.tempFilenames,
         );
         itemsDownloaded += 1;
         this.deps.logger.info("api.media.downloaded", {
           platform,
           itemId: item.itemId,
-          tempFilename: downloaded.tempFilename,
+          tempFilenames: downloaded.tempFilenames,
           bytes: downloaded.bytes,
         });
       } catch (err: unknown) {

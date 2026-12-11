@@ -19,6 +19,7 @@ services:
       TEMP_DIR: /app/temp
       AUDIT_LOG_PATH: /app/logs/audit.jsonl
       YT_DLP_PATH: yt-dlp
+      GALLERY_DL_PATH: gallery-dl
     volumes:
       - ./data:/app/data
       - ./temp:/app/temp

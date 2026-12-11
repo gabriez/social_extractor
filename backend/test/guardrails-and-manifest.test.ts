@@ -103,7 +103,7 @@ describe('guardrails, manifest, and CLI operations', () => {
       rawJson: '{}',
       extractedAt: new Date(),
     });
-    await itemRepo.markDownloaded('tiktok', '9001', filename);
+    await itemRepo.markDownloaded('tiktok', '9001', [filename]);
 
     writeManifestAtomic(tempDir, {
       runId: 'run-test',
@@ -116,7 +116,7 @@ describe('guardrails, manifest, and CLI operations', () => {
           authorUsername: 'arch_dev',
           description: 'Clean arch',
           videoUrl: 'https://www.tiktok.com/@arch_dev/video/9001',
-          tempFilename: filename,
+          tempFilenames: [filename],
           suggestedSlug: 'clean-arch',
           extractedAt: new Date().toISOString(),
         },
@@ -152,7 +152,7 @@ describe('guardrails, manifest, and CLI operations', () => {
       rawJson: '{}',
       extractedAt: new Date(),
     });
-    await itemRepo.markDownloaded('tiktok', '9002', filename);
+    await itemRepo.markDownloaded('tiktok', '9002', [filename]);
 
     writeManifestAtomic(tempDir, {
       runId: 'run-test',
@@ -165,7 +165,7 @@ describe('guardrails, manifest, and CLI operations', () => {
           authorUsername: 'arch_dev',
           description: 'Corrupt',
           videoUrl: 'https://www.tiktok.com/@arch_dev/video/9002',
-          tempFilename: filename,
+          tempFilenames: [filename],
           suggestedSlug: 'corrupt',
           extractedAt: new Date().toISOString(),
         },
@@ -184,5 +184,57 @@ describe('guardrails, manifest, and CLI operations', () => {
     assert.equal(dbItem?.status, 'failed');
     assert.equal(dbItem?.errorMessage, 'No audio track');
     assert.equal(readManifest(tempDir, 'tiktok')?.items.length, 0);
+  });
+
+  it('cleans up multi-image Instagram carousel files as a unit', async () => {
+    const tempDir = path.join(tmpRoot, 'temp');
+    const files = [
+      'INSTAGRAM-IG_CAR_1-carousel-1.jpg',
+      'INSTAGRAM-IG_CAR_1-carousel-2.webp',
+    ];
+    const igDir = path.join(tempDir, 'instagram');
+    fs.mkdirSync(igDir, { recursive: true });
+    for (const f of files) {
+      fs.writeFileSync(path.join(igDir, f), 'img-bytes');
+    }
+
+    await itemRepo.upsertExtractedItem({
+      platform: 'instagram',
+      sourceType: 'saved',
+      itemId: 'IG_CAR_1',
+      authorUsername: 'unknown',
+      description: 'Carousel',
+      videoUrl: 'https://www.instagram.com/p/IG_CAR_1/',
+      downloadUrl: '',
+      rawJson: '{}',
+      extractedAt: new Date(),
+    });
+    await itemRepo.markDownloaded('instagram', 'IG_CAR_1', files);
+
+    writeManifestAtomic(tempDir, {
+      runId: 'run-ig',
+      platform: 'instagram',
+      generatedAt: new Date().toISOString(),
+      items: [
+        {
+          itemId: 'IG_CAR_1',
+          sourceType: 'saved',
+          authorUsername: 'unknown',
+          description: 'Carousel',
+          videoUrl: 'https://www.instagram.com/p/IG_CAR_1/',
+          tempFilenames: files,
+          suggestedSlug: 'carousel',
+          extractedAt: new Date().toISOString(),
+        },
+      ],
+    });
+
+    const result = await cleanupTempItem({ tempRootDir: tempDir, filename: files[0], itemRepo });
+    assert.equal(result.deletedFiles.length, 2);
+    for (const f of files) {
+      assert.equal(fs.existsSync(path.join(igDir, f)), false);
+    }
+    const manifest = readManifest(tempDir, 'instagram');
+    assert.equal(manifest?.items.length, 0);
   });
 });

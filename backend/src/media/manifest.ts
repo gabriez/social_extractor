@@ -38,7 +38,7 @@ export function removeFromManifest(
   }
 
   const before = manifest.items.length;
-  const filtered = manifest.items.filter((item) => item.tempFilename !== tempFilename);
+  const filtered = manifest.items.filter((item) => !item.tempFilenames.includes(tempFilename));
   if (filtered.length === before) {
     return false;
   }

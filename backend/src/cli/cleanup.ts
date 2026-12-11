@@ -11,7 +11,7 @@ export interface CleanupResult {
   filename: string;
   platform: string;
   itemId: string;
-  deletedFile: string;
+  deletedFiles: string[];
   manifestUpdated: boolean;
 }
 
@@ -24,11 +24,21 @@ export async function cleanupTempItem(params: {
   const { parsed, filePath } = resolveSafeTempPath(params.tempRootDir, params.filename);
 
   if (!fs.existsSync(filePath)) {
-    throw new Error(`Temp video file does not exist: "${filePath}"`);
+    throw new Error(`Temp media file does not exist: "${filePath}"`);
   }
 
-  await params.itemRepo.markProcessedByFilename(params.filename);
-  fs.unlinkSync(filePath);
+  const entity = await params.itemRepo.markProcessedByFilename(params.filename);
+  const targets = entity.tempFilenames?.length ? entity.tempFilenames : [params.filename];
+  const deletedFiles: string[] = [];
+
+  for (const target of targets) {
+    const resolved = resolveSafeTempPath(params.tempRootDir, target);
+    if (fs.existsSync(resolved.filePath)) {
+      fs.unlinkSync(resolved.filePath);
+      deletedFiles.push(resolved.filePath);
+    }
+  }
+
   const manifestUpdated = removeFromManifest(
     params.tempRootDir,
     parsed.platform,
@@ -39,7 +49,7 @@ export async function cleanupTempItem(params: {
     filename: params.filename,
     platform: parsed.platform,
     itemId: parsed.itemId,
-    deletedFile: filePath,
+    deletedFiles,
     manifestUpdated,
   };
 

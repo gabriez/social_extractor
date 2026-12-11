@@ -26,9 +26,8 @@ export class MediaItemEntity {
   @Column({ name: 'video_url', type: 'text' })
   videoUrl!: string;
 
-  @Index()
-  @Column({ name: 'temp_filename', type: 'text', nullable: true })
-  tempFilename!: string | null;
+  @Column({ name: 'temp_filenames', type: 'simple-json', nullable: true })
+  tempFilenames!: string[] | null;
 
   @Index()
   @Column({ type: 'text', default: 'extracted' })

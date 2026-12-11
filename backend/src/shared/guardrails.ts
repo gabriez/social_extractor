@@ -3,14 +3,16 @@ import path from 'node:path';
 import { isValidCategory, toSlug, type Category } from '../domain/taxonomy.js';
 import type { Platform } from '../domain/types.js';
 
+export type TempMediaExtension = 'mp4' | 'webm' | 'mov' | 'jpg' | 'jpeg' | 'png' | 'webp';
+
 export const TEMP_FILENAME_REGEX =
-  /^(TIKTOK|INSTAGRAM)-([a-zA-Z0-9_]+)-([a-zA-Z0-9_-]+)\.(mp4|webm|mov)$/;
+  /^(TIKTOK|INSTAGRAM)-([a-zA-Z0-9_]+)-([a-zA-Z0-9_-]+)\.(mp4|webm|mov|jpg|jpeg|png|webp)$/;
 
 export interface ParsedTempFilename {
   platform: Platform;
   itemId: string;
   titleSlug: string;
-  extension: 'mp4' | 'webm' | 'mov';
+  extension: TempMediaExtension;
 }
 
 export function parseTempFilename(filename: string): ParsedTempFilename {
@@ -30,7 +32,7 @@ export function parseTempFilename(filename: string): ParsedTempFilename {
     platform: rawPlatform.toLowerCase() as Platform,
     itemId,
     titleSlug,
-    extension: extension as 'mp4' | 'webm' | 'mov',
+    extension: extension as TempMediaExtension,
   };
 }
 
@@ -38,14 +40,16 @@ export function buildTempFilename(
   platform: Platform,
   itemId: string,
   description: string,
-  extension: 'mp4' | 'webm' | 'mov' = 'mp4',
+  extension: TempMediaExtension = 'mp4',
+  carouselIndex?: number,
 ): string {
   const safeId = itemId.replace(/[^a-zA-Z0-9_]/g, '');
   if (!safeId) {
     throw new Error(`Invalid itemId for temp filename: "${itemId}"`);
   }
 
-  const slug = toSlug(description, 48);
+  const baseSlug = toSlug(description, carouselIndex !== undefined ? 42 : 48);
+  const slug = carouselIndex !== undefined ? `${baseSlug}-${carouselIndex}` : baseSlug;
   const candidate = `${platform.toUpperCase()}-${safeId}-${slug}.${extension}`;
   parseTempFilename(candidate);
   return candidate;
