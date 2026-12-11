@@ -1,6 +1,6 @@
 import { useStorage } from '@plasmohq/storage/hook';
 import { useState } from 'react';
-import type { IngestSyncSummary } from './background/index';
+import type { IngestSyncSummary } from './types';
 
 export default function IndexPopup() {
   const [tiktokUsername, setTiktokUsername] = useStorage<string>('tiktokUsername', '');

@@ -1,71 +1,37 @@
 import { Storage } from '@plasmohq/storage';
+import type {
+  AntiBotCheckResponse,
+  AuthCheckResponse,
+  BatchProcessResult,
+  CheckKnownResponse,
+  IngestSyncSummary,
+  Platform,
+  ProcessBatchParams,
+  SyncResult,
+} from '../types';
+import { postJson } from '../utils/api';
+import {
+  getCookieHeaderForDomain,
+  openOrReuseTab,
+  stopTabSync,
+  waitForTabLoad,
+} from '../utils/chrome';
+import {
+  extractItemId,
+  latestItemCacheKey,
+  normalizeUsername,
+  sourceKey,
+} from '../utils/sync';
 
-const INGEST_BASE = 'http://127.0.0.1:3847';
 const ALARM_NAME = 'social-extractor-periodic-sync';
 const BATCH_SIZE = 6;
 const MAX_BATCHES_PER_SOURCE = 3;
-
-type Platform = 'tiktok' | 'instagram';
-type SourceType = 'liked' | 'saved';
 
 const storage = new Storage();
 const batchCounts: Record<string, number> = {};
 const runHeadItemId: Record<string, string | null> = {};
 
-export interface IngestSyncSummary {
-  status: string;
-  platform?: Platform;
-  pendingCount?: number;
-  itemsFound?: number;
-  itemsDownloaded?: number;
-  message?: string;
-}
-
-function sourceKey(platform: Platform, sourceType: SourceType): string {
-  return `${platform}:${sourceType}`;
-}
-
-function latestItemCacheKey(platform: Platform, sourceType: SourceType): string {
-  return `latestItemId:${platform}:${sourceType}`;
-}
-
-function extractItemId(item: { id?: string | number; itemId?: string }): string {
-  if (typeof item.itemId === 'string' && item.itemId.trim()) {
-    return item.itemId.trim();
-  }
-  if (item.id !== undefined) {
-    return String(item.id).trim();
-  }
-  return '';
-}
-
-async function getCookieHeaderForDomain(domain: string): Promise<string> {
-  const cookies = await chrome.cookies.getAll({ domain });
-  return cookies.map((c) => `${c.name}=${c.value}`).join('; ');
-}
-
-async function postJson<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(`${INGEST_BASE}${path}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  return (await res.json()) as T;
-}
-
-async function stopTabSync(tabId?: number): Promise<void> {
-  if (tabId !== undefined) {
-    await chrome.tabs.sendMessage(tabId, { type: 'STOP_TAB_SYNC' }).catch(() => {});
-  }
-}
-
-async function processPlatformBatch(params: {
-  platform: Platform;
-  sourceType: SourceType;
-  itemList: Array<{ id?: string | number; itemId?: string }>;
-  hasMore?: boolean;
-  tabId?: number;
-}): Promise<{ stop: boolean }> {
+async function processPlatformBatch(params: ProcessBatchParams): Promise<BatchProcessResult> {
   const { platform, sourceType, hasMore, tabId } = params;
   const key = sourceKey(platform, sourceType);
   const currentCount = batchCounts[key] ?? 0;
@@ -79,6 +45,7 @@ async function processPlatformBatch(params: {
   if (rawList.length === 0) {
     return { stop: false };
   }
+
   const firstId = extractItemId(rawList[0]);
   if (!runHeadItemId[key] && firstId) {
     runHeadItemId[key] = firstId;
@@ -88,7 +55,7 @@ async function processPlatformBatch(params: {
   let hitCachedLatest = false;
   let itemsToProcess = rawList;
 
-    console.log(`Cached latest item ID for ${key}: ${cachedLatestId}`);
+  console.log(`Cached latest item ID for ${key}: ${cachedLatestId}`);
   if (cachedLatestId) {
     const cachedIndex = rawList.findIndex((item) => extractItemId(item) === cachedLatestId);
     if (cachedIndex !== -1) {
@@ -119,7 +86,7 @@ async function processPlatformBatch(params: {
     const itemIds = chunk.map(extractItemId).filter(Boolean);
 
     if (itemIds.length > 0) {
-      const check = await postJson<{ allKnown?: boolean }>(
+      const check = await postJson<CheckKnownResponse>(
         `/api/v1/platforms/${platform}/check-known`,
         { itemIds },
       );
@@ -162,62 +129,70 @@ async function processPlatformBatch(params: {
   return { stop: false };
 }
 
-async function openOrReuseTab(urlPattern: string, targetUrl: string): Promise<number | null> {
-  const existingTabs = await chrome.tabs.query({ url: urlPattern });
-  if (existingTabs[0]?.id !== undefined) {
-    await chrome.tabs.update(existingTabs[0].id, { url: targetUrl });
-    return existingTabs[0].id;
-  }
+async function prepareAuthenticatedTab(options: {
+  platform: Platform;
+  platformLabel: string;
+  storageKey: string;
+  urlPattern: string;
+  buildUrl: (username: string) => string;
+  usernameOverride?: string;
+}): Promise<{ tabId: number } | { error: SyncResult }> {
+  const { platform, platformLabel, storageKey, urlPattern, buildUrl, usernameOverride } = options;
+  const storedUsername = (await storage.get<string>(storageKey)) ?? '';
+  const username = normalizeUsername(usernameOverride ?? storedUsername);
 
-  const created = await chrome.tabs.create({ url: targetUrl, active: false });
-  return created.id ?? null;
-}
-
-async function waitForTabLoad(tabId: number): Promise<void> {
-  await new Promise<void>((resolve) => setTimeout(resolve, 6500));
-  await chrome.tabs.sendMessage(tabId, { type: 'CHECK_AUTH' }).catch(() => null);
-}
-
-async function runTikTokSync(
-  usernameOverride?: string,
-): Promise<{ status: string; message: string }> {
-  batchCounts[sourceKey('tiktok', 'liked')] = 0;
-  batchCounts[sourceKey('tiktok', 'saved')] = 0;
-  runHeadItemId[sourceKey('tiktok', 'liked')] = null;
-  runHeadItemId[sourceKey('tiktok', 'saved')] = null;
-
-  const storedUsername = (await storage.get<string>('tiktokUsername')) ?? '';
-  const username = (usernameOverride ?? storedUsername).replace(/^@/, '').trim();
   if (!username) {
-    return { status: 'error', message: 'Set your TikTok username first.' };
+    return { error: { status: 'error', message: `Set your ${platformLabel} username first.` } };
   }
 
-  const profileUrl = `https://www.tiktok.com/@${username}`;
-  const tabId = await openOrReuseTab('https://www.tiktok.com/*', profileUrl);
+  const tabId = await openOrReuseTab(urlPattern, buildUrl(username));
   if (tabId === null) {
-    return { status: 'error', message: 'Could not open TikTok tab.' };
+    return { error: { status: 'error', message: `Could not open ${platformLabel} tab.` } };
   }
 
   await waitForTabLoad(tabId);
   const authCheck = (await chrome.tabs
     .sendMessage(tabId, { type: 'CHECK_AUTH' })
-    .catch(() => null)) as { loggedIn?: boolean } | null;
+    .catch(() => null)) as AuthCheckResponse | null;
 
   if (authCheck && authCheck.loggedIn === false) {
-    await postJson('/api/v1/platforms/tiktok/auth-required', {
-      reason: 'TikTok session is logged out in Chrome.',
+    await postJson(`/api/v1/platforms/${platform}/auth-required`, {
+      reason: `${platformLabel} session is logged out in Chrome.`,
     }).catch(() => {});
-    return { status: 'auth_required', message: 'Please log into TikTok in Chrome first.' };
+    return {
+      error: { status: 'auth_required', message: `Please log into ${platformLabel} in Chrome first.` },
+    };
   }
 
+  return { tabId };
+}
+
+async function runTikTokSync(usernameOverride?: string): Promise<SyncResult> {
+  batchCounts[sourceKey('tiktok', 'liked')] = 0;
+  batchCounts[sourceKey('tiktok', 'saved')] = 0;
+  runHeadItemId[sourceKey('tiktok', 'liked')] = null;
+  runHeadItemId[sourceKey('tiktok', 'saved')] = null;
+
+  const prep = await prepareAuthenticatedTab({
+    platform: 'tiktok',
+    platformLabel: 'TikTok',
+    storageKey: 'tiktokUsername',
+    urlPattern: 'https://www.tiktok.com/*',
+    buildUrl: (username) => `https://www.tiktok.com/@${username}`,
+    usernameOverride,
+  });
+  if ('error' in prep) {
+    return prep.error;
+  }
+
+  const { tabId } = prep;
   const antiBot = (await chrome.tabs
     .sendMessage(tabId, { type: 'ANTI_BOT_CHECK' })
-    .catch(() => null)) as { closedAntiBot?: boolean } | null;
-
+    .catch(() => null)) as AntiBotCheckResponse | null;
   console.log('TikTok anti-bot check result:', antiBot);
 
-  if (!antiBot?.closedAntiBot) {
-    return { status: 'error', message: 'TikTok anti-bot could not was closed. Please try again.' };
+  if (antiBot?.botCheck) {
+    return { status: 'error', message: 'TikTok anti-bot. Please try again.' };
   }
 
   await chrome.tabs.sendMessage(tabId, {
@@ -234,37 +209,23 @@ async function runTikTokSync(
   return { status: 'ok', message: 'TikTok sync completed.' };
 }
 
-async function runInstagramSavedSync(
-  usernameOverride?: string,
-): Promise<{ status: string; message: string }> {
+async function runInstagramSavedSync(usernameOverride?: string): Promise<SyncResult> {
   batchCounts[sourceKey('instagram', 'saved')] = 0;
   runHeadItemId[sourceKey('instagram', 'saved')] = null;
 
-  const storedUsername = (await storage.get<string>('instagramUsername')) ?? '';
-  const username = (usernameOverride ?? storedUsername).replace(/^@/, '').trim();
-  if (!username) {
-    return { status: 'error', message: 'Set your Instagram username first.' };
+  const prep = await prepareAuthenticatedTab({
+    platform: 'instagram',
+    platformLabel: 'Instagram',
+    storageKey: 'instagramUsername',
+    urlPattern: 'https://www.instagram.com/*',
+    buildUrl: (username) => `https://www.instagram.com/${username}/saved/all-posts/`,
+    usernameOverride,
+  });
+  if ('error' in prep) {
+    return prep.error;
   }
 
-  const savedUrl = `https://www.instagram.com/${username}/saved/all-posts/`;
-  const tabId = await openOrReuseTab('https://www.instagram.com/*', savedUrl);
-  if (tabId === null) {
-    return { status: 'error', message: 'Could not open Instagram tab.' };
-  }
-
-  await waitForTabLoad(tabId);
-  const authCheck = (await chrome.tabs
-    .sendMessage(tabId, { type: 'CHECK_AUTH' })
-    .catch(() => null)) as { loggedIn?: boolean } | null;
-
-  if (authCheck && authCheck.loggedIn === false) {
-    await postJson('/api/v1/platforms/instagram/auth-required', {
-      reason: 'Instagram session is logged out in Chrome.',
-    }).catch(() => {});
-    return { status: 'auth_required', message: 'Please log into Instagram in Chrome first.' };
-  }
-
-  await chrome.tabs.sendMessage(tabId, {
+  await chrome.tabs.sendMessage(prep.tabId, {
     type: 'SCRAPE_INSTAGRAM_SAVED',
     maxScrolls: 15,
   });
