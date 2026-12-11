@@ -92,8 +92,9 @@ Ejecuta estos pasos en orden estricto. No saltes fases:
 
 ### Paso 1: Verificación de Estado y Manifiesto
 1. Verifica `GET http://127.0.0.1:3847/api/v1/health` y `GET http://127.0.0.1:3847/api/v1/platforms/<red_social>/runs?limit=1`. Si la última corrida tiene estado `auth_required`, aborta la rutina y solicita al usuario acceder/iniciar sesión en **TikTok** e **Instagram** en el navegador Chrome de la **PC remota** (`tiktok.com` / `instagram.com`).
-2. Lee `./temp/<red_social>/manifest.json` (o `GET /api/v1/platforms/<red_social>/manifest`).
-3. Si `items` está vacío (`0` videos pendientes), finaliza la rutina sin realizar cambios en Git ni en MegaSync.
+3. Si no se ejecutó la última corrda pautada de TikTok e Instagram, re-ejecuta la rutina de scraping en el navegador directamente desde la extensión. En el caso de que la corrida de TikTok o Instagram haya fallado, solicita al usuario que revise la extensión y vuelva a ejecutar la extracción de videos pendientes. Si al menos la revisión de Instagram o TikTok fue exitosa, continúa con la rutina de análisis y archivo. 
+4. Lee `./temp/<red_social>/manifest.json` (o `GET /api/v1/platforms/<red_social>/manifest`).
+5. Si `items` está vacío (`0` videos pendientes), finaliza la rutina sin realizar cambios en Git ni en MegaSync.
 
 ### Paso 2: Procesamiento Atómico (Uno por Uno)
 Por cada ítem listado en `./temp/<red_social>/manifest.json`:
