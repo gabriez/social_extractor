@@ -88,6 +88,7 @@ Ejecuta estos pasos en orden estricto. No saltes fases:
 ### Paso 0: Verificación de Credenciales y Accesos
 1. Verifica que cuentas con las credenciales activas de **MegaSync** (para sincronizar en `Obsidian-MEGA-Sync`), acceso válido al **repositorio de GitHub** asignado y sesión activa de **TikTok** e **Instagram** en la **PC remota**.
 2. Si falta alguno de estos accesos o credenciales, detén la rutina de inmediato y solicítalos al usuario (incluyendo que acceda a TikTok e Instagram en la PC remota) antes de procesar o sincronizar archivos.
+3. Revisa si Chrome está abierto y cuándo fue la última corrida de TikTok. Si Chrome está cerrado o pasaron más de 6 horas sin un scrapeo nuevo, te avisa aquí (máximo una vez cada 12 horas por el mismo incidente, salvo que cambie la situación).
 
 ### Paso 1: Verificación de Estado y Manifiesto
 1. Verifica `GET http://127.0.0.1:3847/api/v1/health` y `GET http://127.0.0.1:3847/api/v1/platforms/<red_social>/runs?limit=1`. Si la última corrida tiene estado `auth_required`, aborta la rutina y solicita al usuario acceder/iniciar sesión en **TikTok** e **Instagram** en el navegador Chrome de la **PC remota** (`tiktok.com` / `instagram.com`).
